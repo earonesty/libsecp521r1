@@ -7,25 +7,41 @@ permissions:
 
 jobs:
   linux:
+    name: ${{ matrix.name }}
     runs-on: ubuntu-24.04
     strategy:
       fail-fast: false
       matrix:
         include:
-          - cc: gcc
+          - name: GCC release
+            cc: gcc
             config: Release
             cflags: -Werror
-          - cc: clang
+          - name: Clang release
+            cc: clang
             config: Release
             cflags: -Werror
-          - cc: clang
+          - name: Clang sanitizers
+            cc: clang
             config: Debug
             cflags: -Werror -fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer
+          - name: GCC coverage
+            cc: gcc
+            config: Debug
+            cflags: -Werror --coverage
+            coverage: true
     env:
       CC: ${{ matrix.cc }}
       CFLAGS: ${{ matrix.cflags }}
     steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - run: cmake -S . -B build -DCMAKE_BUILD_TYPE=${{ matrix.config }}
       - run: cmake --build build --parallel
       - run: ctest --test-dir build --output-on-failure
+      - name: Report line and branch coverage
+        if: matrix.coverage
+        run: |
+          set -o pipefail
+          find build -path '*/src/*.gcno' -exec gcov -b -n {} + | tee -a "$GITHUB_STEP_SUMMARY"

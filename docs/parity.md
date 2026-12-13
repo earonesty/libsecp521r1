@@ -5,7 +5,8 @@ Compare changes with [libsecp256k1 v0.8.0][upstream], commit
 is [NIST SP 800-186][curve]. P-521 ECDSA follows [FIPS 186-5][ecdsa].
 Record the relevant upstream implementation and tests, the P-521 equivalents,
 and links to the runs or reports when closing each item. Use the same criteria
-when reviewing subsequent changes to that part of the library.
+when reviewing subsequent changes to that part of the library. Push each
+verified increment to GitHub and check the hosted CI result.
 
 | Area | Upstream reference | P-521 acceptance evidence |
 | --- | --- | --- |
