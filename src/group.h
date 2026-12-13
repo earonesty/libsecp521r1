@@ -31,5 +31,8 @@ uint32_t point_to_affine(fe *x, fe *y, const point *p);
  * set the result to infinity. These operations handle public points. */
 int point_parse(point *out, const uint8_t *bytes, size_t length);
 int point_serialize(uint8_t *bytes, size_t length, const point *p);
+/* The affine coordinates must already be validated, and length must
+ * equal POINT_COMPRESSED_BYTES or POINT_UNCOMPRESSED_BYTES. */
+void point_encode_affine(uint8_t *bytes, size_t length, const fe *x, const fe *y);
 
 #endif

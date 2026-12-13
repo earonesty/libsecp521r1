@@ -1,0 +1,9 @@
+prefix=${pcfiledir}/@SECP521R1_PC_PREFIX@
+libdir=${pcfiledir}/..
+includedir=${prefix}/@SECP521R1_PC_INCLUDEDIR@
+
+Name: libsecp521r1
+Description: Standalone NIST P-521 elliptic curve library
+Version: @PROJECT_VERSION@
+Libs: -L${libdir} -lsecp521r1
+Cflags: -I${includedir}

@@ -126,9 +126,28 @@ It rejects the point at infinity, hybrid prefixes, noncanonical coordinates,
 and points that do not satisfy the P-521 equation. The curve has cofactor
 one, so every finite on-curve point is in the prime-order group.
 
+## Public keys and ECDH
+
+The public key and tweak APIs follow the core libsecp256k1 operations in
+`include/secp256k1.h`. This implementation accepts canonical 66-byte big-endian
+private keys. The validated public key representation is opaque and copyable,
+with explicit SEC 1 encoding for storage or exchange. Tweak failures and
+point-at-infinity results clear the output. The installed shared library
+exports the functions declared in the public header.
+
+The libsecp256k1 ECDH module passes the shared point to a hash callback and
+defaults to SHA-256 over the encoded compressed point. The initial P-521
+entry point, `secp521r1_ecdh_raw`, exposes the fixed-width x coordinate
+specified in SEC 1 section 3.3.1 for use in the caller's authenticated protocol
+and KDF. The test suite runs all 661 pinned [Wycheproof EC-point ECDH cases][wycheproof]
+through public parsing and ECDH entry points. OpenSSL tests also exercise
+key creation, tweaks, combination and SEC 1 serialization. Memcheck taints
+private keys before public key creation, ECDH and private key tweaks.
+
 [upstream]: https://github.com/bitcoin-core/secp256k1/tree/6e2c8bc4ecdc6e71dbe7a368f360d8d453ce435d
 [curve]: https://csrc.nist.gov/pubs/sp/800/186/final
 [ecdsa]: https://csrc.nist.gov/pubs/fips/186-5/final
 [hac]: https://cacr.uwaterloo.ca/hac/about/chap14.pdf
 [rcb]: https://www.microsoft.com/en-us/research/wp-content/uploads/2016/06/complete-2.pdf
 [sec1]: https://www.secg.org/sec1-v2.pdf
+[wycheproof]: ../tests/vectors/README.md

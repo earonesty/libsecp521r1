@@ -236,12 +236,16 @@ int point_serialize(uint8_t *bytes, size_t length, const point *p) {
     if (!point_to_affine(&x, &y, p)) {
         return 0;
     }
-    fe_encode(bytes + 1, &x);
+    point_encode_affine(bytes, length, &x, &y);
+    return 1;
+}
+
+void point_encode_affine(uint8_t *bytes, size_t length, const fe *x, const fe *y) {
+    fe_encode(bytes + 1, x);
     if (length == POINT_COMPRESSED_BYTES) {
-        bytes[0] = (uint8_t)(2u | (y.limb[0] & 1u));
+        bytes[0] = (uint8_t)(2u | (y->limb[0] & 1u));
     } else {
         bytes[0] = 4;
-        fe_encode(bytes + 1 + FE_BYTES, &y);
+        fe_encode(bytes + 1 + FE_BYTES, y);
     }
-    return 1;
 }

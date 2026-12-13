@@ -5,13 +5,11 @@ A standalone C library under development for the NIST P-521 elliptic curve
 reference for APIs, implementation review, security testing, build support, and
 documentation.
 
-The current implementation is internal portable field and scalar arithmetic.
-Both layers support canonical encoding, addition, subtraction, multiplication,
-and inversion. The field also supports square roots. The internal group layer
-implements point addition, doubling, scalar multiplication, and finite SEC 1
-point encoding. The test suites check boundary cases and deterministic random
-inputs against OpenSSL.
-The public cryptographic API and release verification are pending.
+The current public C API covers private-key validation and tweaks, public-key
+creation, combination and tweaks, compressed and uncompressed SEC 1 encoding,
+and the SEC 1 raw ECDH primitive. See the [public header](include/secp521r1.h)
+for input lengths and failure behavior. ECDSA and release verification are
+pending, and the development API may change.
 
 Build and run the tests with CMake 3.22 or newer, a C99 compiler, and OpenSSL 3
 development headers. OpenSSL is used by the test executable.
@@ -22,9 +20,25 @@ cmake --build build --parallel
 ctest --test-dir build --output-on-failure
 ```
 
+The test suites use OpenSSL for differential checks and include all 661
+[pinned Wycheproof P-521 EC-point ECDH cases](tests/vectors/README.md).
+
 To also check whether the compiled arithmetic operations branch or address memory
 based on secret operands, install Valgrind with its development headers and add
 `-DSECP521R1_CTIME_TESTS=ON` to the CMake configuration command.
+
+## Install and link
+
+Use `-DBUILD_SHARED_LIBS=ON` for a shared library and
+`-DBUILD_TESTING=OFF` to build without the OpenSSL test dependency.
+
+```sh
+cmake --install build --prefix "$PWD/build/install"
+```
+
+Consumers can add the installation prefix to `CMAKE_PREFIX_PATH` and link
+against the CMake target `secp521r1::secp521r1`. The installation also provides
+the `libsecp521r1` pkg-config module. [Public-key example](examples/pubkey.c)
 
 See [the parity checklist](docs/parity.md) for the upstream pin, reference
 commands, and evidence required for a release.

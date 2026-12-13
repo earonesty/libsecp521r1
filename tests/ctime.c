@@ -1,6 +1,7 @@
 #include "field.h"
 #include "group.h"
 #include "scalar.h"
+#include "secp521r1.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -86,6 +87,28 @@ static int check_group(uint8_t top_bit) {
     return 1;
 }
 
+static int check_api(uint8_t key_byte) {
+    uint8_t key[SECP521R1_SECKEY_BYTES] = {0}, tweak[SECP521R1_SECKEY_BYTES] = {0};
+    uint8_t secret[SECP521R1_ECDH_BYTES];
+    secp521r1_pubkey peer, generated;
+
+    tweak[sizeof(tweak) - 1] = 5;
+    if (!secp521r1_ec_pubkey_create(&peer, tweak)) {
+        return 0;
+    }
+    key[sizeof(key) - 1] = key_byte;
+    if (!mark_secret(key, sizeof(key)) || !mark_secret(tweak, sizeof(tweak))) {
+        return 0;
+    }
+    (void)secp521r1_ec_seckey_verify(key);
+    (void)secp521r1_ec_pubkey_create(&generated, key);
+    (void)secp521r1_ecdh_raw(secret, &peer, key);
+    (void)secp521r1_ec_seckey_negate(key);
+    (void)secp521r1_ec_seckey_tweak_add(key, tweak);
+    (void)secp521r1_ec_seckey_tweak_mul(key, tweak);
+    return 1;
+}
+
 int main(void) {
     const fe values[] = {
         {{0}},
@@ -115,5 +138,6 @@ int main(void) {
             }
         }
     }
-    return check_group(0) && check_group(1) ? EXIT_SUCCESS : EXIT_FAILURE;
+    return check_group(0) && check_group(1) && check_api(0) && check_api(3)
+        ? EXIT_SUCCESS : EXIT_FAILURE;
 }
