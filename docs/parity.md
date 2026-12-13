@@ -1,0 +1,48 @@
+# libsecp256k1 parity checklist
+
+Compare changes with [libsecp256k1 v0.8.0][upstream], commit
+`6e2c8bc4ecdc6e71dbe7a368f360d8d453ce435d`. The authority for the P-521 curve
+is [NIST SP 800-186][curve]. P-521 ECDSA follows [FIPS 186-5][ecdsa].
+Record the relevant upstream implementation and tests, the P-521 equivalents,
+and links to the runs or reports when closing each item. Use the same criteria
+when reviewing subsequent changes to that part of the library.
+
+| Area | Upstream reference | P-521 acceptance evidence |
+| --- | --- | --- |
+| Core and optional modules | `include/`, `src/secp256k1.c`, ECDH, recovery and extrakeys modules | Secret-key validation, creation and tweaks, point parsing, serialization and combination, ECDSA signing and verification, strict DER and compact signatures, low-S policy, ECDH, recovery, and x-only operations with a specified encoding. Test error returns, output contracts, and preallocated contexts. |
+| Protocol-specific modules | Schnorr signatures (BIP-340), MuSig2 (BIP-327), ElligatorSwift (BIP-324), Silent Payments (BIP-352) | Record applicability per module and require a protocol specification, domain separation, interoperable vectors, and review for any P-521 adaptation. Existing Bitcoin encodings specify secp256k1. |
+| Arithmetic and multiplication | `src/field*`, `src/scalar*`, `src/modinv*`, `src/group*`, `src/ecmult*` | Verify reduction modulo the P-521 prime and independently modulo the group order. Exercise the portable limb backend and any optimized backend against a big-integer oracle. Measure fixed-base precomputation and joint public multiplication. Any curve-specific optimization needs a P-521 derivation. |
+| Secret handling | `src/ctime_tests.c`, `src/checkmem.h`, context randomization, constant-time table selection and clearing | Document secret inputs, declassification points, failure semantics and threat model. Exercise secret-key paths with taint analysis across optimized compiler builds, collect statistical timing data, and review blinding and clearing. |
+| Correctness and coverage | `src/tests.c`, `src/tests_exhaustive.c`, `src/wycheproof/`, examples | Run pinned standards and Wycheproof vectors, differential tests, malformed input cases, and exhaustive group-law tests on a suitable small-order test curve where formulas are shared. Report line and branch coverage and account for untested branches. Run reproducible parser and API fuzz targets under sanitizers. |
+| Performance | `src/bench*.c`, generated precomputation tables | Compare key generation, signing, verification, ECDH and inner operations. Record compiler, flags, machine, iterations and variability. Use same-curve controls, including OpenSSL P-521 and the unoptimized project baseline, to measure speedups. Keep secp256k1 results as engineering context. |
+| Build, CI and documentation | `CMakeLists.txt`, `ci/`, `.github/workflows/`, `include/`, `examples/`, `SECURITY.md` | Run the same entry points locally and in CI. Cover GCC and Clang across releases, sanitizer and side-channel jobs, portable and optimized backends, multiple architectures, shared and static install consumers, and working examples. Document build, API, public encodings, implementation assumptions and security reporting. |
+
+## Run the upstream reference
+
+Create a clean checkout of the upstream tag, then configure, test, and benchmark
+it from this repository. Set `JOBS` to change build and test parallelism.
+CMake 3.22 or newer and a C compiler are required. Upstream automatically
+enables its constant-time test build when the Valgrind development headers are
+available. Run the resulting test executable with Memcheck to detect tainted
+branches and memory access.
+
+```sh
+git clone --branch v0.8.0 --depth 1 https://github.com/bitcoin-core/secp256k1.git /tmp/secp256k1-v0.8.0
+tools/check-upstream.sh /tmp/secp256k1-v0.8.0 /tmp/secp256k1-v0.8.0-build
+```
+
+## Initial baseline
+
+The upstream GCC 13.3.0 release build on an AMD Ryzen 9 8945HS (x86-64 Linux)
+passed 235 CTest entries, including both verification modes, the exhaustive
+suite and six examples. The same run averaged 13.0 μs for key generation,
+17.9 μs for signing, 30.6 μs for verification, 29.1 μs for ECDH and 31.5 μs for
+public-key recovery. Valgrind was unavailable on this host.
+
+On this host the initial P-521 field suite matched OpenSSL 3.0.13 BIGNUM for
+10,081 input pairs. GCC coverage recorded 56 of 56 lines and 26 of 26 branch
+outcomes in `src/field.c`. This measurement covers the initial field routines.
+
+[upstream]: https://github.com/bitcoin-core/secp256k1/tree/6e2c8bc4ecdc6e71dbe7a368f360d8d453ce435d
+[curve]: https://csrc.nist.gov/pubs/sp/800/186/final
+[ecdsa]: https://csrc.nist.gov/pubs/fips/186-5/final
