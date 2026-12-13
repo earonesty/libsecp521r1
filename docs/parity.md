@@ -156,10 +156,18 @@ the final result after those decisions.
 
 As with upstream, the default verifier rejects high-S signatures. Callers can
 normalize high-S input when their protocol permits it. Compact signatures
-are 132 bytes. Strict DER, recovery, and accelerated joint multiplication
-remain open. Tests check [RFC 6979 Appendix A.2.7][rfc6979], a retry vector, an
+are 132 bytes. Strict DER follows [RFC 3279][rfc3279] and caps valid encodings
+at 139 bytes. The parser requires minimal, positive INTEGERs in the scalar
+range and consumes the entire sequence. Upstream accepts some out-of-range
+integer values as syntactically valid DER and represents them as invalid
+signatures. This parser rejects them at the API boundary.
+
+Tests check [RFC 6979 Appendix A.2.7][rfc6979], a retry vector, an
 [RFC 4231 HMAC known-answer case][rfc4231], and OpenSSL verification of the
-signed output. Memcheck covers signing with both valid and invalid secret keys.
+signed output. DER serialization also matches OpenSSL byte for byte. All 542
+DER and 318 compact [Wycheproof signature cases][wycheproof] run offline,
+including malformed encodings and arithmetic edge cases. Memcheck covers
+signing with both valid and invalid secret keys.
 
 [upstream]: https://github.com/bitcoin-core/secp256k1/tree/6e2c8bc4ecdc6e71dbe7a368f360d8d453ce435d
 [curve]: https://csrc.nist.gov/pubs/sp/800/186/final
@@ -170,3 +178,4 @@ signed output. Memcheck covers signing with both valid and invalid secret keys.
 [wycheproof]: ../tests/vectors/README.md
 [rfc6979]: https://www.rfc-editor.org/rfc/rfc6979.html#appendix-A.2.7
 [rfc4231]: https://www.rfc-editor.org/rfc/rfc4231.html#section-4.2
+[rfc3279]: https://www.rfc-editor.org/rfc/rfc3279.html#section-2.2.3

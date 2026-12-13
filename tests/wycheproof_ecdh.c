@@ -1,38 +1,9 @@
 #include "secp521r1.h"
+#include "vector_util.h"
 
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-
-static int nibble(char digit) {
-    if (digit >= '0' && digit <= '9') {
-        return digit - '0';
-    }
-    if (digit >= 'a' && digit <= 'f') {
-        return digit - 'a' + 10;
-    }
-    return -1;
-}
-
-static int unhex(uint8_t *out, size_t capacity, const char *text) {
-    size_t len = strlen(text), i;
-
-    if (strcmp(text, "-") == 0) {
-        return 0;
-    }
-    if (len % 2u != 0 || len / 2u > capacity) {
-        return -1;
-    }
-    for (i = 0; i < len / 2u; ++i) {
-        int high = nibble(text[2 * i]);
-        int low = nibble(text[2 * i + 1]);
-        if (high < 0 || low < 0) {
-            return -1;
-        }
-        out[i] = (uint8_t)(16 * high + low);
-    }
-    return (int)(len / 2u);
-}
 
 static int run_vectors(FILE *input) {
     char line[640], result[16], public_hex[267], private_hex[133], shared_hex[133], extra[2];
@@ -51,10 +22,10 @@ static int run_vectors(FILE *input) {
                    private_hex, shared_hex, extra) != 5) {
             return 0;
         }
-        length = unhex(encoded, sizeof(encoded), public_hex);
-        secret_length = unhex(expected, sizeof(expected), shared_hex);
+        length = vector_unhex(encoded, sizeof(encoded), public_hex);
+        secret_length = vector_unhex(expected, sizeof(expected), shared_hex);
         if (length < 0 || secret_length < 0 ||
-            unhex(key, sizeof(key), private_hex) != SECP521R1_SECKEY_BYTES) {
+            vector_unhex(key, sizeof(key), private_hex) != SECP521R1_SECKEY_BYTES) {
             fprintf(stderr, "Malformed Wycheproof EC-point record %u\n", id);
             return 0;
         }

@@ -8,8 +8,8 @@ documentation.
 The current public C API covers private-key validation and tweaks, public-key
 creation, combination and tweaks, compressed and uncompressed SEC 1 encoding,
 the SEC 1 raw ECDH primitive, and ECDSA signing and verification for SHA-512
-digests. ECDSA uses RFC 6979 deterministic nonces, low-S signatures, and compact
-encoding. See the [public header](include/secp521r1.h) for input lengths and
+digests. ECDSA uses RFC 6979 deterministic nonces, low-S signatures, and either
+compact or strict DER encoding. See the [public header](include/secp521r1.h) for input lengths and
 failure behavior. Release verification is pending and the development API may
 change.
 
@@ -22,8 +22,8 @@ cmake --build build --parallel
 ctest --test-dir build --output-on-failure
 ```
 
-The test suites use OpenSSL for differential checks and include all 661
-[pinned Wycheproof P-521 EC-point ECDH cases](tests/vectors/README.md).
+The test suites use OpenSSL for differential checks and include all 1,521
+[pinned Wycheproof P-521 ECDH, DER ECDSA, and compact ECDSA cases](tests/vectors/README.md).
 
 To also check whether the compiled arithmetic operations branch or address memory
 based on secret operands, install Valgrind with its development headers and add

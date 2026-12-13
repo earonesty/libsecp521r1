@@ -16,7 +16,7 @@ add_library(secp521r1_arithmetic OBJECT src/field.c src/scalar.c src/group.c src
 target_include_directories(secp521r1_arithmetic PUBLIC src)
 set_target_properties(secp521r1_arithmetic PROPERTIES POSITION_INDEPENDENT_CODE ${BUILD_SHARED_LIBS})
 
-add_library(secp521r1 src/secp521r1.c $<TARGET_OBJECTS:secp521r1_arithmetic>)
+add_library(secp521r1 src/secp521r1.c src/der.c $<TARGET_OBJECTS:secp521r1_arithmetic>)
 add_library(secp521r1::secp521r1 ALIAS secp521r1)
 target_include_directories(secp521r1
     PRIVATE src
@@ -69,6 +69,12 @@ if(BUILD_TESTING)
     target_link_libraries(test_wycheproof_ecdh PRIVATE secp521r1)
     add_test(NAME secp521r1.wycheproof_ecdh COMMAND test_wycheproof_ecdh
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/vectors/wycheproof-p521-ecdh.txt")
+    add_executable(test_wycheproof_ecdsa tests/wycheproof_ecdsa.c)
+    target_link_libraries(test_wycheproof_ecdsa PRIVATE secp521r1 OpenSSL::Crypto)
+    foreach(encoding IN ITEMS der compact)
+        add_test(NAME secp521r1.wycheproof_ecdsa_${encoding} COMMAND test_wycheproof_ecdsa ${encoding}
+            "${CMAKE_CURRENT_SOURCE_DIR}/tests/vectors/wycheproof-p521-ecdsa-${encoding}.txt")
+    endforeach()
 
     if(SECP521R1_CTIME_TESTS)
         find_program(VALGRIND_EXECUTABLE valgrind REQUIRED)

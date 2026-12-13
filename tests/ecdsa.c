@@ -30,7 +30,10 @@ static void expected_hex(uint8_t *out, size_t length, const char *hex) {
 static void openssl_verify(const secp521r1_pubkey *key, const uint8_t *digest,
                             const uint8_t *compact) {
     char curve[] = "secp521r1";
-    uint8_t encoded[SECP521R1_UNCOMPRESSED_BYTES], der[141], *der_ptr = der;
+    uint8_t encoded[SECP521R1_UNCOMPRESSED_BYTES], der[SECP521R1_DER_SIGNATURE_MAX_BYTES], *der_ptr = der;
+    uint8_t serialized[SECP521R1_DER_SIGNATURE_MAX_BYTES];
+    size_t serialized_size = sizeof(serialized);
+    secp521r1_ecdsa_signature parsed, round_trip;
     size_t outlen = sizeof(encoded);
     EVP_PKEY *provider_key = NULL;
     EVP_PKEY_CTX *setup = EVP_PKEY_CTX_new_from_name(NULL, "EC", NULL), *verify;
@@ -54,6 +57,12 @@ static void openssl_verify(const secp521r1_pubkey *key, const uint8_t *digest,
     der_length = i2d_ECDSA_SIG(signature, NULL);
     CHECK(der_length > 0 && (size_t)der_length <= sizeof(der));
     CHECK(i2d_ECDSA_SIG(signature, &der_ptr) == der_length);
+    CHECK(secp521r1_ecdsa_signature_parse_compact(&parsed, compact));
+    CHECK(secp521r1_ecdsa_signature_serialize_der(serialized, &serialized_size, &parsed));
+    CHECK(serialized_size == (size_t)der_length);
+    CHECK(memcmp(serialized, der, serialized_size) == 0);
+    CHECK(secp521r1_ecdsa_signature_parse_der(&round_trip, der, (size_t)der_length));
+    CHECK(memcmp(&parsed, &round_trip, sizeof(parsed)) == 0);
     CHECK(EVP_PKEY_verify_init(verify) > 0);
     CHECK(EVP_PKEY_CTX_set_signature_md(verify, EVP_sha512()) > 0);
     CHECK(EVP_PKEY_verify(verify, der, (size_t)der_length, digest, SECP521R1_SHA512_BYTES) == 1);
@@ -164,6 +173,45 @@ static void check_random(void) {
     }
 }
 
+static void check_der_limits(const BIGNUM *order) {
+    const uint8_t minimal[] = {0x30, 6, 2, 1, 1, 2, 1, 1};
+    uint8_t bytes[SECP521R1_DER_SIGNATURE_MAX_BYTES + 1];
+    uint8_t compact[SECP521R1_COMPACT_SIGNATURE_BYTES] = {0};
+    secp521r1_ecdsa_signature signature;
+    size_t length, i;
+
+    CHECK(secp521r1_ecdsa_signature_parse_der(&signature, minimal, sizeof(minimal)));
+    CHECK(!secp521r1_ecdsa_signature_serialize_der(NULL, NULL, &signature));
+    length = 0;
+    CHECK(!secp521r1_ecdsa_signature_serialize_der(NULL, &length, &signature));
+    CHECK(length == sizeof(minimal));
+    length = sizeof(minimal) - 1;
+    bytes[0] = 0x5a;
+    CHECK(!secp521r1_ecdsa_signature_serialize_der(bytes, &length, &signature));
+    CHECK(length == sizeof(minimal) && bytes[0] == 0x5a);
+    length = sizeof(bytes);
+    CHECK(secp521r1_ecdsa_signature_serialize_der(bytes, &length, &signature));
+    CHECK(length == sizeof(minimal) && memcmp(bytes, minimal, length) == 0);
+
+    CHECK(BN_bn2binpad(order, compact, SECP521R1_SECKEY_BYTES) == SECP521R1_SECKEY_BYTES);
+    --compact[SECP521R1_SECKEY_BYTES - 1];
+    memcpy(compact + SECP521R1_SECKEY_BYTES, compact, SECP521R1_SECKEY_BYTES);
+    CHECK(secp521r1_ecdsa_signature_parse_compact(&signature, compact));
+    length = sizeof(bytes);
+    CHECK(secp521r1_ecdsa_signature_serialize_der(bytes, &length, &signature));
+    CHECK(length == SECP521R1_DER_SIGNATURE_MAX_BYTES && bytes[1] == 0x81);
+    CHECK(secp521r1_ecdsa_signature_parse_der(&signature, bytes, length));
+    CHECK(!secp521r1_ecdsa_signature_parse_der(NULL, bytes, length));
+    CHECK(!secp521r1_ecdsa_signature_parse_der(&signature, NULL, length));
+    for (i = 0; i < length; ++i) {
+        CHECK(!secp521r1_ecdsa_signature_parse_der(&signature, bytes, i));
+    }
+    CHECK(!secp521r1_ecdsa_signature_parse_der(&signature, bytes, length + 1));
+    length = sizeof(bytes);
+    CHECK(!secp521r1_ecdsa_signature_serialize_der(bytes, &length, &signature));
+    CHECK(length == 0);
+}
+
 int main(void) {
     EC_GROUP *group = EC_GROUP_new_by_curve_name(NID_secp521r1);
     const BIGNUM *order;
@@ -174,6 +222,7 @@ int main(void) {
     check_vectors(order);
     check_failures(order);
     check_random();
+    check_der_limits(order);
     EC_GROUP_free(group);
     return EXIT_SUCCESS;
 }

@@ -15,7 +15,8 @@ enum {
     SECP521R1_UNCOMPRESSED_BYTES = 133,
     SECP521R1_ECDH_BYTES = 66,
     SECP521R1_SHA512_BYTES = 64,
-    SECP521R1_COMPACT_SIGNATURE_BYTES = 132
+    SECP521R1_COMPACT_SIGNATURE_BYTES = 132,
+    SECP521R1_DER_SIGNATURE_MAX_BYTES = 139
 };
 
 typedef enum {
@@ -79,6 +80,16 @@ SECP521R1_EXPORT int secp521r1_ecdsa_signature_parse_compact(secp521r1_ecdsa_sig
                                                            const uint8_t input[SECP521R1_COMPACT_SIGNATURE_BYTES]);
 SECP521R1_EXPORT int secp521r1_ecdsa_signature_serialize_compact(uint8_t out[SECP521R1_COMPACT_SIGNATURE_BYTES],
                                                                const secp521r1_ecdsa_signature *signature);
+
+/* Strict DER SEQUENCE of two positive, minimally encoded INTEGERs in
+ * [1, n-1]. Parsing accepts either S representative and clears out on
+ * failure. Serialization takes capacity in *length, then returns the
+ * required size there for a valid signature, even if capacity is too
+ * small or out is null. It writes no bytes on failure. */
+SECP521R1_EXPORT int secp521r1_ecdsa_signature_parse_der(secp521r1_ecdsa_signature *out,
+                                                        const uint8_t *input, size_t length);
+SECP521R1_EXPORT int secp521r1_ecdsa_signature_serialize_der(uint8_t *out, size_t *length,
+                                                            const secp521r1_ecdsa_signature *signature);
 
 /* Write the low-S form and return 1 if S changed. Return 0 for a signature
  * already in low-S form or an invalid input. The latter clears the output.
