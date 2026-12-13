@@ -42,8 +42,10 @@ jobs:
       - name: Install Valgrind
         if: matrix.ctime == 'ON'
         run: |
-          sudo apt-get update -q
-          sudo apt-get install -y --no-install-recommends valgrind
+          apt_options=(-o Dir::Etc::sourcelist=/etc/apt/sources.list.d/ubuntu.sources
+                       -o Dir::Etc::sourceparts=- -o Acquire::Retries=3)
+          sudo apt-get "${apt_options[@]}" update -q
+          sudo apt-get "${apt_options[@]}" install -y --no-install-recommends valgrind
       - run: >-
           cmake -S . -B build -DCMAKE_BUILD_TYPE=${{ matrix.config }}
           -DSECP521R1_CTIME_TESTS=${{ matrix.ctime || 'OFF' }}
