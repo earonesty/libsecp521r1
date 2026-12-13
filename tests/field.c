@@ -51,6 +51,16 @@ static void check_pair(const BIGNUM *x, const BIGNUM *y, const BIGNUM *prime, BN
     fe_add(&result, &a, &result);
     check_encoded(&result, want);
 
+    CHECK(BN_mod_sub(want, x, y, prime, ctx));
+    fe_sub(&result, &a, &b);
+    check_encoded(&result, want);
+    result = a;
+    fe_sub(&result, &result, &b);
+    check_encoded(&result, want);
+    result = b;
+    fe_sub(&result, &a, &result);
+    check_encoded(&result, want);
+
     CHECK(BN_mod_mul(want, x, y, prime, ctx));
     fe_mul(&result, &a, &b);
     check_encoded(&result, want);
@@ -60,6 +70,80 @@ static void check_pair(const BIGNUM *x, const BIGNUM *y, const BIGNUM *prime, BN
     result = b;
     fe_mul(&result, &a, &result);
     check_encoded(&result, want);
+
+    CHECK(fe_equal(&a, &b) == (uint32_t)(BN_cmp(x, y) == 0));
+    result = a;
+    fe_select(&result, &result, &b, 0);
+    check_encoded(&result, x);
+    fe_select(&result, &b, &result, 0);
+    check_encoded(&result, y);
+    fe_select(&result, &result, &a, 1);
+    check_encoded(&result, x);
+    fe_select(&result, &a, &b, 1);
+    check_encoded(&result, y);
+    BN_CTX_end(ctx);
+}
+
+static void check_sqrt(const BIGNUM *x, const BIGNUM *prime, BN_CTX *ctx) {
+    fe result;
+    uint8_t bytes[FE_BYTES];
+    BIGNUM *root, *squared;
+    int symbol = BN_kronecker(x, prime, ctx);
+
+    CHECK(symbol >= -1 && symbol <= 1);
+    BN_CTX_start(ctx);
+    root = BN_CTX_get(ctx);
+    squared = BN_CTX_get(ctx);
+    CHECK(squared != NULL);
+
+    decode_bn(&result, x);
+    CHECK(fe_sqrt(&result, &result) == (uint32_t)(symbol >= 0));
+    if (symbol >= 0) {
+        fe_encode(bytes, &result);
+        CHECK(BN_bin2bn(bytes, sizeof(bytes), root) != NULL);
+        CHECK(BN_cmp(root, prime) < 0);
+        CHECK(BN_mod_sqr(squared, root, prime, ctx));
+        CHECK(BN_cmp(squared, x) == 0);
+    } else {
+        CHECK(fe_is_zero(&result));
+    }
+    BN_CTX_end(ctx);
+}
+
+static void check_powers(const BIGNUM *x, const BIGNUM *prime, BN_CTX *ctx) {
+    fe a, result;
+    BIGNUM *want, *zero;
+
+    ++test_case;
+    BN_CTX_start(ctx);
+    want = BN_CTX_get(ctx);
+    zero = BN_CTX_get(ctx);
+    CHECK(zero != NULL);
+    BN_zero(zero);
+
+    decode_bn(&a, x);
+    CHECK(fe_is_zero(&a) == (uint32_t)BN_is_zero(x));
+    CHECK(BN_mod_sub(want, zero, x, prime, ctx));
+    result = a;
+    fe_negate(&result, &result);
+    check_encoded(&result, want);
+
+    CHECK(BN_mod_sqr(want, x, prime, ctx));
+    result = a;
+    fe_square(&result, &result);
+    check_encoded(&result, want);
+    check_sqrt(want, prime, ctx);
+    check_sqrt(x, prime, ctx);
+
+    if (BN_is_zero(x)) {
+        BN_zero(want);
+    } else {
+        CHECK(BN_mod_inverse(want, x, prime, ctx) == want);
+    }
+    fe_inverse(&result, &a);
+    check_encoded(&result, want);
+    fe_inverse(&a, &a);
+    check_encoded(&a, want);
     BN_CTX_end(ctx);
 }
 
@@ -124,6 +208,7 @@ int main(void) {
     check_rejection(x, edges[0]);
 
     for (i = 0; i < sizeof(edges) / sizeof(edges[0]); ++i) {
+        check_powers(edges[i], prime, ctx);
         for (j = 0; j < sizeof(edges) / sizeof(edges[0]); ++j) {
             check_pair(edges[i], edges[j], prime, ctx);
         }
@@ -133,8 +218,12 @@ int main(void) {
         generate(y, prime, ctx, &state);
         check_pair(x, y, prime, ctx);
     }
+    for (i = 0; i < 128; ++i) {
+        generate(x, prime, ctx, &state);
+        check_powers(x, prime, ctx);
+    }
     BN_CTX_end(ctx);
     BN_CTX_free(ctx);
-    printf("%u field pairs matched OpenSSL BIGNUM\n", test_case);
+    printf("Field addition, subtraction, multiplication, powers and selection matched OpenSSL BIGNUM (%u cases)\n", test_case);
     return EXIT_SUCCESS;
 }

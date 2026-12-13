@@ -17,6 +17,19 @@ void fe_encode(uint8_t bytes[FE_BYTES], const fe *in);
 /* Inputs must fit in 521 bits. The output may alias either operand. */
 void fe_add(fe *out, const fe *a, const fe *b);
 /* Inputs must be canonical. The output may alias either operand. */
+void fe_sub(fe *out, const fe *a, const fe *b);
 void fe_mul(fe *out, const fe *a, const fe *b);
+void fe_square(fe *out, const fe *a);
+void fe_negate(fe *out, const fe *a);
+
+/* Inversion maps zero to zero. Square root returns 1 on success, or 0
+ * and clears the output if a is a nonsquare. Output may alias the input. */
+void fe_inverse(fe *out, const fe *a);
+uint32_t fe_sqrt(fe *out, const fe *a);
+
+uint32_t fe_is_zero(const fe *a);
+uint32_t fe_equal(const fe *a, const fe *b);
+/* Select a for flag 0 and b for flag 1. Both operands are read. */
+void fe_select(fe *out, const fe *a, const fe *b, uint32_t flag);
 
 #endif

@@ -44,6 +44,21 @@ On this host the initial P-521 field suite matched OpenSSL 3.0.13 BIGNUM for
 10,081 input pairs. GCC coverage recorded 56 of 56 lines and 26 of 26 branch
 outcomes in `src/field.c`. This measurement covers the initial field routines.
 
+## Portable field arithmetic
+
+The field implementation folds at bit 521 using the P-521 modulus from
+SP 800-186 and keeps residues canonical. Inversion uses a fixed exponentiation
+chain for `p - 2`. The upstream field uses safegcd for inversion and a fixed
+exponent for its square-root candidate. The P-521 square-root exponent
+`(p + 1) / 4` is a single power of two, so repeated squaring suffices. The
+implementation verifies the candidate and clears the output for a nonsquare.
+
+The field tests check both outcomes of each branch in the instrumented GCC
+build, including invalid encodings, and compare results with OpenSSL BIGNUM.
+The optional Memcheck test marks field operands secret and exercises the full
+arithmetic path under optimized GCC and Clang builds. Field decoding is for
+public input and may branch on the encoding.
+
 [upstream]: https://github.com/bitcoin-core/secp256k1/tree/6e2c8bc4ecdc6e71dbe7a368f360d8d453ce435d
 [curve]: https://csrc.nist.gov/pubs/sp/800/186/final
 [ecdsa]: https://csrc.nist.gov/pubs/fips/186-5/final

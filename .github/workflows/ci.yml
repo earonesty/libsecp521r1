@@ -17,10 +17,12 @@ jobs:
             cc: gcc
             config: Release
             cflags: -Werror
+            ctime: 'ON'
           - name: Clang release
             cc: clang
             config: Release
             cflags: -Werror
+            ctime: 'ON'
           - name: Clang sanitizers
             cc: clang
             config: Debug
@@ -37,7 +39,12 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - run: cmake -S . -B build -DCMAKE_BUILD_TYPE=${{ matrix.config }}
+      - name: Install Valgrind
+        if: matrix.ctime == 'ON'
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y --no-install-recommends valgrind
+      - run: cmake -S . -B build -DCMAKE_BUILD_TYPE=${{ matrix.config }} -DSECP521R1_CTIME_TESTS=${{ matrix.ctime || 'OFF' }}
       - run: cmake --build build --parallel
       - run: ctest --test-dir build --output-on-failure
       - name: Report line and branch coverage

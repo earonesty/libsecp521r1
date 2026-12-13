@@ -2,6 +2,7 @@ cmake_minimum_required(VERSION 3.22)
 project(libsecp521r1 VERSION 0.0.0 LANGUAGES C)
 
 include(CTest)
+option(SECP521R1_CTIME_TESTS "Run secret-data checks under Valgrind Memcheck" OFF)
 set(CMAKE_C_STANDARD 99)
 set(CMAKE_C_STANDARD_REQUIRED ON)
 set(CMAKE_C_EXTENSIONS OFF)
@@ -16,4 +17,15 @@ if(BUILD_TESTING)
     add_executable(test_field tests/field.c)
     target_link_libraries(test_field PRIVATE secp521r1_field OpenSSL::Crypto)
     add_test(NAME secp521r1.field COMMAND test_field)
+
+    if(SECP521R1_CTIME_TESTS)
+        find_program(VALGRIND_EXECUTABLE valgrind REQUIRED)
+        find_path(VALGRIND_INCLUDE_DIR valgrind/memcheck.h REQUIRED)
+        add_executable(test_ctime tests/ctime.c)
+        target_include_directories(test_ctime SYSTEM PRIVATE "${VALGRIND_INCLUDE_DIR}")
+        target_link_libraries(test_ctime PRIVATE secp521r1_field)
+        add_test(NAME secp521r1.ctime COMMAND "${VALGRIND_EXECUTABLE}"
+            --tool=memcheck --quiet --track-origins=yes --error-exitcode=1
+            $<TARGET_FILE:test_ctime>)
+    endif()
 endif()

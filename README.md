@@ -5,9 +5,10 @@ A standalone C library under development for the NIST P-521 elliptic curve
 reference for APIs, implementation review, security testing, build support, and
 documentation.
 
-The current implementation is the internal portable field arithmetic for
-addition, multiplication, and canonical encoding. Its test suite checks boundary
-cases and deterministic random inputs against OpenSSL's BIGNUM implementation.
+The current implementation is internal portable field arithmetic, including
+canonical encoding, addition, subtraction, multiplication, inversion, and
+square roots. Its test suite checks boundary cases and deterministic random
+inputs against OpenSSL's BIGNUM implementation.
 The public cryptographic API and release verification are pending.
 
 Build and run the tests with CMake 3.22 or newer, a C99 compiler, and OpenSSL 3
@@ -18,6 +19,10 @@ cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
 cmake --build build --parallel
 ctest --test-dir build --output-on-failure
 ```
+
+To also check whether the compiled field operations branch or address memory
+based on secret operands, install Valgrind with its development headers and add
+`-DSECP521R1_CTIME_TESTS=ON` to the CMake configuration command.
 
 See [the parity checklist](docs/parity.md) for the upstream pin, reference
 commands, and evidence required for a release.
