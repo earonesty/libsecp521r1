@@ -1,18 +1,28 @@
 #include "field.h"
+#include "scalar.h"
 
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 #include <valgrind/memcheck.h>
+
+static int mark_secret(void *data, size_t length) {
+    uint32_t mask;
+
+    VALGRIND_MAKE_MEM_UNDEFINED(data, length);
+    if (VALGRIND_GET_VBITS(data, &mask, sizeof(mask)) != 1 || mask != UINT32_MAX) {
+        /* Fail if Memcheck is absent or the operand was not marked secret. */
+        fputs("Memcheck did not mark the arithmetic input secret\n", stderr);
+        return 0;
+    }
+    return 1;
+}
 
 static int check_field(fe a, fe b) {
     fe result;
-    uint32_t mask, select;
+    uint32_t select;
 
-    VALGRIND_MAKE_MEM_UNDEFINED(&a, sizeof(a));
-    VALGRIND_MAKE_MEM_UNDEFINED(&b, sizeof(b));
-    if (VALGRIND_GET_VBITS(&a.limb[0], &mask, sizeof(mask)) != 1 || mask != UINT32_MAX) {
-        /* Fail if Memcheck is absent or the operand was not marked secret. */
-        fputs("Memcheck did not mark the field input secret\n", stderr);
+    if (!mark_secret(&a, sizeof(a)) || !mark_secret(&b, sizeof(b))) {
         return 0;
     }
 
@@ -29,6 +39,31 @@ static int check_field(fe a, fe b) {
     return 1;
 }
 
+static int check_scalar(const uint8_t *x, const uint8_t *y) {
+    uint8_t bytes[SCALAR_BYTES], other[SCALAR_BYTES];
+    scalar a, b, result;
+    uint32_t select;
+
+    memcpy(bytes, x, sizeof(bytes));
+    memcpy(other, y, sizeof(other));
+    if (!mark_secret(bytes, sizeof(bytes)) || !mark_secret(other, sizeof(other))) {
+        return 0;
+    }
+    select = scalar_decode(&a, bytes);
+    scalar_decode_reduce(&b, other);
+    scalar_add(&result, &a, &b);
+    scalar_sub(&result, &result, &a);
+    scalar_mul(&result, &result, &b);
+    scalar_negate(&result, &result);
+    scalar_inverse(&result, &result);
+    select ^= scalar_is_zero(&result);
+    select ^= scalar_is_high(&a);
+    select ^= scalar_equal(&a, &b);
+    scalar_select(&result, &result, &a, select);
+    scalar_encode(bytes, &result);
+    return 1;
+}
+
 int main(void) {
     const fe values[] = {
         {{0}},
@@ -38,11 +73,22 @@ int main(void) {
           UINT32_MAX, UINT32_MAX, UINT32_MAX, UINT32_MAX, UINT32_MAX,
           UINT32_MAX, 511}}
     };
+    uint8_t scalars[4][SCALAR_BYTES] = {{0}};
     unsigned i, j;
 
     for (i = 0; i < sizeof(values) / sizeof(values[0]); ++i) {
         for (j = 0; j < sizeof(values) / sizeof(values[0]); ++j) {
             if (!check_field(values[i], values[j])) {
+                return EXIT_FAILURE;
+            }
+        }
+    }
+    scalars[1][SCALAR_BYTES - 1] = 1;
+    scalars[2][0] = 1;
+    memset(scalars[3], 0xff, sizeof(scalars[3]));
+    for (i = 0; i < sizeof(scalars) / sizeof(scalars[0]); ++i) {
+        for (j = 0; j < sizeof(scalars) / sizeof(scalars[0]); ++j) {
+            if (!check_scalar(scalars[i], scalars[j])) {
                 return EXIT_FAILURE;
             }
         }

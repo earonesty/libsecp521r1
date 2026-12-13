@@ -1,9 +1,9 @@
 #ifndef SECP521R1_FIELD_H
 #define SECP521R1_FIELD_H
 
-#include <stdint.h>
+#include "limbs.h"
 
-enum { FE_LIMBS = 17, FE_BYTES = 66 };
+enum { FE_LIMBS = LIMB_COUNT, FE_BYTES = LIMB_BYTES };
 
 /* Canonical residue in little-endian 32-bit limbs with 9 bits in the top limb. */
 typedef struct {

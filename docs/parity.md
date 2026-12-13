@@ -79,6 +79,31 @@ samples was 128.6 ns for generic multiplication and 111.0 ns for squaring with
 GCC 13.3.0. With Clang 18.1.3 the respective medians were 120.7 ns and 123.7 ns.
 These measurements cover field operations on one host.
 
+## Portable scalar arithmetic
+
+Scalars are residues modulo the P-521 group order from SP 800-186, section
+3.2.1.5. Operations use 17 unsigned 32-bit limbs with Montgomery radix
+`R = 2^544`. The reduction follows [Handbook of Applied Cryptography][hac],
+algorithm 14.32. The constants are derived from the group order `n`
+as `R^2 mod n`, `-n^-1 mod 2^32`, and `(n + 1) / 2`.
+
+The upstream scalar layer uses specialized reduction and safegcd inversion.
+This backend eliminates low words using Montgomery reduction and inverts
+through four-bit fixed-exponent windows of `n - 2`. Window indices and branches
+depend on that public exponent. Field and scalar operations share fixed-width
+limb multiplication, comparisons, conditional selection, and encoding.
+
+The upstream scalar decoder reports overflow while reducing the input. The
+P-521 layer provides both a strict decoder that clears its output at or above
+`n` and a decoder that reduces any 66-byte value. Both accept zero as an
+arithmetic value. Private-key APIs must also require a nonzero scalar. The
+scalar suite gets the P-521 group order from OpenSSL and covers the order and
+half-order boundaries, noncanonical 528-bit inputs, output aliasing,
+inversion, and arithmetic against OpenSSL BIGNUM. Memcheck marks encoded
+scalar inputs secret and exercises both decode paths, arithmetic, comparison,
+selection, and encoding.
+
 [upstream]: https://github.com/bitcoin-core/secp256k1/tree/6e2c8bc4ecdc6e71dbe7a368f360d8d453ce435d
 [curve]: https://csrc.nist.gov/pubs/sp/800/186/final
 [ecdsa]: https://csrc.nist.gov/pubs/fips/186-5/final
+[hac]: https://cacr.uwaterloo.ca/hac/about/chap14.pdf

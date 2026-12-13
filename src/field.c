@@ -1,15 +1,8 @@
 #include "field.h"
 
-enum { TOP_BITS = 9, LIMB_BITS = 32, TOP_MASK = (1 << TOP_BITS) - 1 };
+enum { TOP_BITS = 9, TOP_MASK = (1 << TOP_BITS) - 1 };
 
 static const fe fe_zero = {{0}};
-
-static uint32_t fe_mask(uint32_t flag) {
-    /* Reload the expanded mask to keep the compiler from substituting a
-     * secret-dependent branch for a mask known to be all ones or zero. */
-    volatile uint32_t mask = 0u - flag;
-    return mask;
-}
 
 /* The input fits in 522 bits and is at most 2p. Fold bit 521 into bit 0
  * using 2^521 == 1 mod p. The result is at most p. */
@@ -32,20 +25,18 @@ static void fe_reduce(fe *out) {
         all_ones &= out->limb[i];
     }
     all_ones &= out->limb[FE_LIMBS - 1] | ~(uint32_t)TOP_MASK;
-    keep = ~fe_mask((uint32_t)(((uint64_t)all_ones + 1) >> LIMB_BITS));
+    keep = ~limbs_mask((uint32_t)(((uint64_t)all_ones + 1) >> LIMB_BITS));
     for (i = 0; i < FE_LIMBS; ++i) {
         out->limb[i] &= keep;
     }
 }
 
 int fe_decode(fe *out, const uint8_t bytes[FE_BYTES]) {
-    fe value = {{0}};
+    fe value;
     uint32_t all_ones = UINT32_MAX;
     unsigned i;
 
-    for (i = 0; i < FE_BYTES; ++i) {
-        value.limb[i / 4] |= (uint32_t)bytes[FE_BYTES - 1 - i] << (8 * (i % 4));
-    }
+    limbs_decode(value.limb, bytes);
     for (i = 0; i < FE_LIMBS - 1; ++i) {
         all_ones &= value.limb[i];
     }
@@ -59,38 +50,22 @@ int fe_decode(fe *out, const uint8_t bytes[FE_BYTES]) {
 }
 
 void fe_encode(uint8_t bytes[FE_BYTES], const fe *in) {
-    unsigned i;
-
-    for (i = 0; i < FE_BYTES; ++i) {
-        bytes[FE_BYTES - 1 - i] = (uint8_t)(in->limb[i / 4] >> (8 * (i % 4)));
-    }
+    limbs_encode(bytes, in->limb);
 }
 
 void fe_add(fe *out, const fe *a, const fe *b) {
-    uint64_t acc = 0;
-    unsigned i;
-
-    for (i = 0; i < FE_LIMBS; ++i) {
-        acc += (uint64_t)a->limb[i] + b->limb[i];
-        out->limb[i] = (uint32_t)acc;
-        acc >>= LIMB_BITS;
-    }
+    limbs_add(out->limb, a->limb, b->limb, UINT32_MAX);
     fe_reduce(out);
 }
 
 void fe_sub(fe *out, const fe *a, const fe *b) {
-    uint64_t borrow = 0, carry = 0;
+    uint64_t carry = 0;
     uint32_t mask;
     unsigned i;
 
     /* Compute the difference modulo the limb radix, then add p if
      * it was negative. The same radix discards the corrective carry. */
-    for (i = 0; i < FE_LIMBS; ++i) {
-        uint64_t diff = (uint64_t)a->limb[i] - b->limb[i] - borrow;
-        out->limb[i] = (uint32_t)diff;
-        borrow = diff >> 63;
-    }
-    mask = fe_mask((uint32_t)borrow);
+    mask = limbs_mask(limbs_sub(out->limb, a->limb, b->limb));
     for (i = 0; i < FE_LIMBS - 1; ++i) {
         carry += (uint64_t)out->limb[i] + mask;
         out->limb[i] = (uint32_t)carry;
@@ -115,21 +90,9 @@ static void fe_reduce_product(fe *out, const uint32_t product[2 * FE_LIMBS]) {
 }
 
 void fe_mul(fe *out, const fe *a, const fe *b) {
-    uint32_t product[2 * FE_LIMBS] = {0};
-    unsigned i, j;
+    uint32_t product[2 * FE_LIMBS];
 
-    /* Each step sums one 32x32 product, one stored limb and one carry.
-     * Their combined maximum is UINT64_MAX. */
-    for (i = 0; i < FE_LIMBS; ++i) {
-        uint64_t acc = 0;
-        for (j = 0; j < FE_LIMBS; ++j) {
-            acc += (uint64_t)a->limb[i] * b->limb[j] + product[i + j];
-            product[i + j] = (uint32_t)acc;
-            acc >>= LIMB_BITS;
-        }
-        product[i + FE_LIMBS] = (uint32_t)acc;
-    }
-
+    limbs_mul(product, a->limb, b->limb);
     fe_reduce_product(out, product);
 }
 
@@ -169,13 +132,7 @@ void fe_negate(fe *out, const fe *a) {
 }
 
 uint32_t fe_equal(const fe *a, const fe *b) {
-    uint32_t diff = 0;
-    unsigned i;
-
-    for (i = 0; i < FE_LIMBS; ++i) {
-        diff |= a->limb[i] ^ b->limb[i];
-    }
-    return (uint32_t)(((uint64_t)diff - 1u) >> 63);
+    return limbs_equal(a->limb, b->limb);
 }
 
 uint32_t fe_is_zero(const fe *a) {
@@ -183,12 +140,7 @@ uint32_t fe_is_zero(const fe *a) {
 }
 
 void fe_select(fe *out, const fe *a, const fe *b, uint32_t flag) {
-    const uint32_t mask = fe_mask(flag);
-    unsigned i;
-
-    for (i = 0; i < FE_LIMBS; ++i) {
-        out->limb[i] = (a->limb[i] & ~mask) | (b->limb[i] & mask);
-    }
+    limbs_select(out->limb, a->limb, b->limb, flag);
 }
 
 static void fe_square_n(fe *out, const fe *a, unsigned count) {

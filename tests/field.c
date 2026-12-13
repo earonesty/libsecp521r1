@@ -1,4 +1,5 @@
 #include "field.h"
+#include "testutil.h"
 
 #include <openssl/bn.h>
 #include <stdio.h>
@@ -163,15 +164,8 @@ static void check_rejection(const BIGNUM *invalid, const BIGNUM *zero) {
 
 static void generate(BIGNUM *value, const BIGNUM *prime, BN_CTX *ctx, uint32_t *state) {
     uint8_t bytes[FE_BYTES];
-    unsigned i;
 
-    /* Test-only xorshift32 with a fixed seed for replay across platforms. */
-    for (i = 0; i < FE_BYTES; ++i) {
-        *state ^= *state << 13;
-        *state ^= *state >> 17;
-        *state ^= *state << 5;
-        bytes[i] = (uint8_t)*state;
-    }
+    test_random_bytes(bytes, sizeof(bytes), state);
     bytes[0] &= 1;
     CHECK(BN_bin2bn(bytes, sizeof(bytes), value) != NULL);
     CHECK(BN_nnmod(value, value, prime, ctx));
