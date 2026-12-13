@@ -71,6 +71,10 @@ static void check_pair(const BIGNUM *x, const BIGNUM *y, const BIGNUM *prime, BN
     fe_mul(&result, &a, &result);
     check_encoded(&result, want);
 
+    CHECK(BN_mod_sqr(want, x, prime, ctx));
+    fe_square(&result, &a);
+    check_encoded(&result, want);
+
     CHECK(fe_equal(&a, &b) == (uint32_t)(BN_cmp(x, y) == 0));
     result = a;
     fe_select(&result, &result, &b, 0);

@@ -4,6 +4,13 @@ enum { TOP_BITS = 9, LIMB_BITS = 32, TOP_MASK = (1 << TOP_BITS) - 1 };
 
 static const fe fe_zero = {{0}};
 
+static uint32_t fe_mask(uint32_t flag) {
+    /* Reload the expanded mask to keep the compiler from substituting a
+     * secret-dependent branch for a mask known to be all ones or zero. */
+    volatile uint32_t mask = 0u - flag;
+    return mask;
+}
+
 /* The input fits in 522 bits and is at most 2p. Fold bit 521 into bit 0
  * using 2^521 == 1 mod p. The result is at most p. */
 static void fe_reduce(fe *out) {
@@ -25,7 +32,7 @@ static void fe_reduce(fe *out) {
         all_ones &= out->limb[i];
     }
     all_ones &= out->limb[FE_LIMBS - 1] | ~(uint32_t)TOP_MASK;
-    keep = (uint32_t)(((uint64_t)all_ones + 1) >> LIMB_BITS) - 1u;
+    keep = ~fe_mask((uint32_t)(((uint64_t)all_ones + 1) >> LIMB_BITS));
     for (i = 0; i < FE_LIMBS; ++i) {
         out->limb[i] &= keep;
     }
@@ -83,7 +90,7 @@ void fe_sub(fe *out, const fe *a, const fe *b) {
         out->limb[i] = (uint32_t)diff;
         borrow = diff >> 63;
     }
-    mask = 0u - (uint32_t)borrow;
+    mask = fe_mask((uint32_t)borrow);
     for (i = 0; i < FE_LIMBS - 1; ++i) {
         carry += (uint64_t)out->limb[i] + mask;
         out->limb[i] = (uint32_t)carry;
@@ -92,9 +99,23 @@ void fe_sub(fe *out, const fe *a, const fe *b) {
     out->limb[FE_LIMBS - 1] += (uint32_t)carry + (mask & TOP_MASK);
 }
 
+static void fe_reduce_product(fe *out, const uint32_t product[2 * FE_LIMBS]) {
+    fe high;
+    unsigned i;
+
+    /* Split at bit 521. Each half fits in 521 bits, so the sum fits in
+     * the same reducer used for addition. */
+    for (i = 0; i < FE_LIMBS; ++i) {
+        out->limb[i] = product[i];
+        high.limb[i] = (product[FE_LIMBS - 1 + i] >> TOP_BITS) |
+                       (product[FE_LIMBS + i] << (LIMB_BITS - TOP_BITS));
+    }
+    out->limb[FE_LIMBS - 1] &= TOP_MASK;
+    fe_add(out, out, &high);
+}
+
 void fe_mul(fe *out, const fe *a, const fe *b) {
     uint32_t product[2 * FE_LIMBS] = {0};
-    fe high;
     unsigned i, j;
 
     /* Each step sums one 32x32 product, one stored limb and one carry.
@@ -109,19 +130,38 @@ void fe_mul(fe *out, const fe *a, const fe *b) {
         product[i + FE_LIMBS] = (uint32_t)acc;
     }
 
-    /* Split at bit 521. Each half fits in 521 bits, so the sum fits in
-     * the same reducer used for addition. */
-    for (i = 0; i < FE_LIMBS; ++i) {
-        out->limb[i] = product[i];
-        high.limb[i] = (product[FE_LIMBS - 1 + i] >> TOP_BITS) |
-                       (product[FE_LIMBS + i] << (LIMB_BITS - TOP_BITS));
-    }
-    out->limb[FE_LIMBS - 1] &= TOP_MASK;
-    fe_add(out, out, &high);
+    fe_reduce_product(out, product);
 }
 
 void fe_square(fe *out, const fe *a) {
-    fe_mul(out, a, a);
+    uint32_t product[2 * FE_LIMBS] = {0};
+    uint64_t carry = 0;
+    unsigned i, j;
+
+    /* Accumulate one triangle. Each off-diagonal term occurs twice
+     * in the square, and every diagonal term occurs once. */
+    for (i = 0; i < FE_LIMBS; ++i) {
+        uint64_t acc = 0;
+        for (j = i + 1; j < FE_LIMBS; ++j) {
+            acc += (uint64_t)a->limb[i] * a->limb[j] + product[i + j];
+            product[i + j] = (uint32_t)acc;
+            acc >>= LIMB_BITS;
+        }
+        product[i + FE_LIMBS] = (uint32_t)acc;
+    }
+    /* Double each off-diagonal column and add the corresponding half
+     * of the diagonal square during the same carry pass. */
+    for (i = 0; i < FE_LIMBS; ++i) {
+        const uint64_t square = (uint64_t)a->limb[i] * a->limb[i];
+        carry += ((uint64_t)product[2 * i] << 1) + (uint32_t)square;
+        product[2 * i] = (uint32_t)carry;
+        carry >>= LIMB_BITS;
+        carry += ((uint64_t)product[2 * i + 1] << 1) + (square >> LIMB_BITS);
+        product[2 * i + 1] = (uint32_t)carry;
+        carry >>= LIMB_BITS;
+    }
+
+    fe_reduce_product(out, product);
 }
 
 void fe_negate(fe *out, const fe *a) {
@@ -143,7 +183,7 @@ uint32_t fe_is_zero(const fe *a) {
 }
 
 void fe_select(fe *out, const fe *a, const fe *b, uint32_t flag) {
-    const uint32_t mask = 0u - flag;
+    const uint32_t mask = fe_mask(flag);
     unsigned i;
 
     for (i = 0; i < FE_LIMBS; ++i) {

@@ -38,7 +38,8 @@ The upstream GCC 13.3.0 release build on an AMD Ryzen 9 8945HS (x86-64 Linux)
 passed 235 CTest entries, including both verification modes, the exhaustive
 suite and six examples. The same run averaged 13.0 μs for key generation,
 17.9 μs for signing, 30.6 μs for verification, 29.1 μs for ECDH and 31.5 μs for
-public-key recovery. Valgrind was unavailable on this host.
+public-key recovery. A separate release build with all modules enabled also
+passed upstream's `ctime_tests` under Valgrind 3.22.
 
 On this host the initial P-521 field suite matched OpenSSL 3.0.13 BIGNUM for
 10,081 input pairs. GCC coverage recorded 56 of 56 lines and 26 of 26 branch
@@ -57,7 +58,26 @@ The field tests check both outcomes of each branch in the instrumented GCC
 build, including invalid encodings, and compare results with OpenSSL BIGNUM.
 The optional Memcheck test marks field operands secret and exercises the full
 arithmetic path under optimized GCC and Clang builds. Field decoding is for
-public input and may branch on the encoding.
+public input and may branch on the encoding. Clang 18 introduced a branch
+during field reduction before the mask reload was added. Keep Memcheck in CI
+to exercise the compiled mask and carry handling.
+
+Squaring exploits symmetry by computing one triangle of the limb-product
+matrix and the diagonal. It shares modular reduction with general
+multiplication. To compare the two implementations on the same input chain,
+run the benchmark in a Release build. It reports five CPU-time samples and
+alternates the measurement order. Each sample compares the final field values.
+
+```sh
+cmake -S . -B build-bench -DCMAKE_BUILD_TYPE=Release -DSECP521R1_BENCHMARKS=ON -DBUILD_TESTING=OFF
+cmake --build build-bench --parallel
+build-bench/bench_field 1000000
+```
+
+On the baseline Ryzen 9 8945HS host, the median of five one-million-operation
+samples was 128.6 ns for generic multiplication and 111.0 ns for squaring with
+GCC 13.3.0. With Clang 18.1.3 the respective medians were 120.7 ns and 123.7 ns.
+These measurements cover field operations on one host.
 
 [upstream]: https://github.com/bitcoin-core/secp256k1/tree/6e2c8bc4ecdc6e71dbe7a368f360d8d453ce435d
 [curve]: https://csrc.nist.gov/pubs/sp/800/186/final
