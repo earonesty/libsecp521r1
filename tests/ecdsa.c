@@ -73,20 +73,23 @@ static void openssl_verify(const secp521r1_pubkey *key, const uint8_t *digest,
     EVP_PKEY_CTX_free(setup);
 }
 
-static void check_vectors(const BIGNUM *order) {
+static void check_vectors(const EC_GROUP *group) {
     uint8_t key[SECP521R1_SECKEY_BYTES], digest[SECP521R1_SHA512_BYTES];
     uint8_t expected[SECP521R1_COMPACT_SIGNATURE_BYTES], actual[SECP521R1_COMPACT_SIGNATURE_BYTES];
     const unsigned half = SECP521R1_SECKEY_BYTES;
     secp521r1_ecdsa_signature signed_msg, canonical, original, again;
-    secp521r1_pubkey public_key;
+    secp521r1_pubkey public_key, recovered;
+    EC_POINT *ephemeral = EC_POINT_new(group);
+    const BIGNUM *order = EC_GROUP_get0_order(group);
     unsigned i, length;
-    BIGNUM *s = BN_new();
+    BIGNUM *s = BN_new(), *k = NULL, *x = BN_new(), *y = BN_new();
 
-    CHECK(s != NULL);
+    CHECK(s != NULL && x != NULL && y != NULL && ephemeral != NULL);
     expected_hex(key, sizeof(key), rfc6979_p521_key);
     CHECK(secp521r1_ec_pubkey_create(&public_key, key));
     for (i = 0; i < sizeof(rfc6979_p521_cases) / sizeof(rfc6979_p521_cases[0]); ++i) {
         const char *text = rfc6979_p521_cases[i].message;
+        int recovery_id, expected_id;
 
         CHECK(EVP_Digest(text, strlen(text), digest, &length, EVP_sha512(), NULL));
         CHECK(length == SECP521R1_SHA512_BYTES);
@@ -95,6 +98,12 @@ static void check_vectors(const BIGNUM *order) {
         CHECK(secp521r1_ecdsa_signature_parse_compact(&original, expected));
         CHECK(secp521r1_ecdsa_verify_sha512(&original, digest, &public_key) == (i == 0));
         openssl_verify(&public_key, digest, expected);
+        CHECK(BN_hex2bn(&k, rfc6979_p521_cases[i].k) > 0);
+        CHECK(EC_POINT_mul(group, ephemeral, k, NULL, NULL, NULL));
+        CHECK(EC_POINT_get_affine_coordinates(group, ephemeral, x, y, NULL));
+        expected_id = (BN_cmp(x, order) >= 0 ? 2 : 0) | BN_is_odd(y);
+        CHECK(secp521r1_ecdsa_recover_sha512(&recovered, &original, expected_id, digest));
+        CHECK(memcmp(&recovered, &public_key, sizeof(recovered)) == 0);
         CHECK(secp521r1_ecdsa_signature_normalize(NULL, &original) == (i != 0));
         CHECK(secp521r1_ecdsa_signature_normalize(&canonical, &original) == (i != 0));
         if (i != 0) {
@@ -103,7 +112,10 @@ static void check_vectors(const BIGNUM *order) {
             CHECK(BN_bn2binpad(s, expected + half, (int)half) == (int)half);
         }
         CHECK(secp521r1_ecdsa_sign_sha512(&signed_msg, digest, key));
-        CHECK(secp521r1_ecdsa_sign_sha512(&again, digest, key));
+        CHECK(secp521r1_ecdsa_sign_recoverable_sha512(&again, &recovery_id, digest, key));
+        CHECK(recovery_id == (expected_id ^ (i != 0)));
+        CHECK(secp521r1_ecdsa_recover_sha512(&recovered, &again, recovery_id, digest));
+        CHECK(memcmp(&recovered, &public_key, sizeof(recovered)) == 0);
         CHECK(secp521r1_ecdsa_signature_serialize_compact(actual, &signed_msg));
         CHECK(memcmp(actual, expected, sizeof(expected)) == 0);
         CHECK(memcmp(&signed_msg, &again, sizeof(again)) == 0);
@@ -113,7 +125,11 @@ static void check_vectors(const BIGNUM *order) {
         digest[0] ^= 1;
         CHECK(!secp521r1_ecdsa_verify_sha512(&signed_msg, digest, &public_key));
     }
+    BN_free(y);
+    BN_free(x);
+    BN_free(k);
     BN_free(s);
+    EC_POINT_free(ephemeral);
 }
 
 static void check_failures(const BIGNUM *order) {
@@ -175,11 +191,15 @@ static void check_random(void) {
 
 static void check_der_limits(const BIGNUM *order) {
     const uint8_t minimal[] = {0x30, 6, 2, 1, 1, 2, 1, 1};
+    const uint8_t padded_integer[] = {0x30, 7, 2, 2, 0, 1, 2, 1, 1};
+    const uint8_t long_short_length[] = {0x30, 0x81, 6, 2, 1, 1, 2, 1, 1};
     uint8_t bytes[SECP521R1_DER_SIGNATURE_MAX_BYTES + 1];
     uint8_t compact[SECP521R1_COMPACT_SIGNATURE_BYTES] = {0};
     secp521r1_ecdsa_signature signature;
     size_t length, i;
 
+    CHECK(!secp521r1_ecdsa_signature_parse_der(&signature, padded_integer, sizeof(padded_integer)));
+    CHECK(!secp521r1_ecdsa_signature_parse_der(&signature, long_short_length, sizeof(long_short_length)));
     CHECK(secp521r1_ecdsa_signature_parse_der(&signature, minimal, sizeof(minimal)));
     CHECK(!secp521r1_ecdsa_signature_serialize_der(NULL, NULL, &signature));
     length = 0;
@@ -212,6 +232,68 @@ static void check_der_limits(const BIGNUM *order) {
     CHECK(length == 0);
 }
 
+static void check_recovery_edge_cases(const EC_GROUP *group) {
+    uint8_t digest[SECP521R1_SHA512_BYTES] = {0};
+    uint8_t key[SECP521R1_SECKEY_BYTES] = {0};
+    uint8_t compact[SECP521R1_COMPACT_SIGNATURE_BYTES] = {0};
+    uint8_t encoded[SECP521R1_UNCOMPRESSED_BYTES];
+    const secp521r1_pubkey cleared = {{0}};
+    const EC_POINT *generator = EC_GROUP_get0_generator(group);
+    EC_POINT *expected = EC_POINT_new(group);
+    BIGNUM *x = BN_dup(EC_GROUP_get0_order(group));
+    secp521r1_pubkey recovered, parsed;
+    secp521r1_ecdsa_signature signature;
+    int id;
+
+    CHECK(expected != NULL && x != NULL);
+    CHECK(BN_add_word(x, 1));
+    /* With r=s=1 and e=0, the recovered Q equals R. Both lifts of
+     * x=n+1 exist, enabling deterministic coverage of IDs 2 and 3. */
+    compact[SECP521R1_SECKEY_BYTES - 1] = 1;
+    compact[sizeof(compact) - 1] = 1;
+    CHECK(secp521r1_ecdsa_signature_parse_compact(&signature, compact));
+    for (id = 2; id <= 3; ++id) {
+        CHECK(EC_POINT_set_compressed_coordinates(group, expected, x, id & 1, NULL));
+        CHECK(EC_POINT_point2oct(group, expected, POINT_CONVERSION_UNCOMPRESSED,
+                                 encoded, sizeof(encoded), NULL) == sizeof(encoded));
+        CHECK(secp521r1_ec_pubkey_parse(&parsed, encoded, sizeof(encoded)));
+        CHECK(secp521r1_ecdsa_recover_sha512(&recovered, &signature, id, digest));
+        CHECK(memcmp(&recovered, &parsed, sizeof(recovered)) == 0);
+        CHECK(secp521r1_ecdsa_verify_sha512(&signature, digest, &recovered));
+    }
+    CHECK(!secp521r1_ecdsa_recover_sha512(&recovered, &signature, -1, digest));
+    CHECK(!secp521r1_ecdsa_recover_sha512(&recovered, &signature, 4, digest));
+    CHECK(!secp521r1_ecdsa_recover_sha512(&recovered, NULL, 0, digest));
+    CHECK(!secp521r1_ecdsa_recover_sha512(&recovered, &signature, 0, NULL));
+    CHECK(!secp521r1_ecdsa_recover_sha512(NULL, &signature, 0, digest));
+    CHECK(memcmp(&recovered, &cleared, sizeof(cleared)) == 0);
+
+    /* Recovering with a lifted x beyond p must fail. */
+    CHECK(BN_copy(x, EC_GROUP_get0_order(group)) != NULL && BN_sub_word(x, 1));
+    CHECK(BN_bn2binpad(x, compact, SECP521R1_SECKEY_BYTES) == SECP521R1_SECKEY_BYTES);
+    CHECK(secp521r1_ecdsa_signature_parse_compact(&signature, compact));
+    CHECK(!secp521r1_ecdsa_recover_sha512(&recovered, &signature, 2, digest));
+    CHECK(memcmp(&recovered, &cleared, sizeof(cleared)) == 0);
+
+    /* With R=G and s=e=1, the recovery equation gives infinity. */
+    CHECK(EC_POINT_point2oct(group, generator, POINT_CONVERSION_COMPRESSED,
+                             encoded, sizeof(encoded), NULL) == SECP521R1_COMPRESSED_BYTES);
+    memcpy(compact, encoded + 1, SECP521R1_SECKEY_BYTES);
+    digest[sizeof(digest) - 1] = 1;
+    CHECK(secp521r1_ecdsa_signature_parse_compact(&signature, compact));
+    CHECK(!secp521r1_ecdsa_recover_sha512(&recovered, &signature, encoded[0] & 1, digest));
+    CHECK(memcmp(&recovered, &cleared, sizeof(cleared)) == 0);
+
+    CHECK(!secp521r1_ecdsa_sign_recoverable_sha512(&signature, NULL, digest, key));
+    id = 4;
+    CHECK(!secp521r1_ecdsa_sign_recoverable_sha512(&signature, &id, digest, key));
+    CHECK(id == 0);
+    CHECK(!secp521r1_ecdsa_sign_recoverable_sha512(NULL, &id, digest, key));
+    CHECK(!secp521r1_ecdsa_sign_recoverable_sha512(NULL, NULL, digest, key));
+    BN_free(x);
+    EC_POINT_free(expected);
+}
+
 int main(void) {
     EC_GROUP *group = EC_GROUP_new_by_curve_name(NID_secp521r1);
     const BIGNUM *order;
@@ -219,10 +301,11 @@ int main(void) {
     CHECK(group != NULL);
     order = EC_GROUP_get0_order(group);
     CHECK(order != NULL);
-    check_vectors(order);
+    check_vectors(group);
     check_failures(order);
     check_random();
     check_der_limits(order);
+    check_recovery_edge_cases(group);
     EC_GROUP_free(group);
     return EXIT_SUCCESS;
 }

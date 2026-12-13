@@ -50,6 +50,8 @@ install(FILES "${CMAKE_CURRENT_BINARY_DIR}/libsecp521r1.pc" DESTINATION "${CMAKE
 if(SECP521R1_BENCHMARKS)
     add_executable(bench_field tools/bench_field.c)
     target_link_libraries(bench_field PRIVATE secp521r1_arithmetic)
+    add_executable(bench_api tools/bench_api.c)
+    target_link_libraries(bench_api PRIVATE secp521r1)
 endif()
 
 if(BUILD_TESTING)

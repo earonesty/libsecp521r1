@@ -186,6 +186,40 @@ void point_mul(point *out, const point *p, const scalar *k) {
     secure_clear(table, sizeof(table));
 }
 
+void point_mul_double_var(point *out, const scalar *g, const point *p, const scalar *k) {
+    uint8_t generator_scalar[SCALAR_BYTES], point_scalar[SCALAR_BYTES];
+    point table[16], acc;
+    unsigned i;
+
+    /* Table index 4*i+j holds i*G + j*p. Both multipliers are public. */
+    table[0] = point_infinity;
+    table[1] = *p;
+    point_double(&table[2], p);
+    point_add(&table[3], &table[2], p);
+    for (i = 4; i < 16; ++i) {
+        point_add(&table[i], &table[i - 4], &point_generator);
+    }
+    scalar_encode(generator_scalar, g);
+    scalar_encode(point_scalar, k);
+    acc = table[(generator_scalar[0] << 2) | point_scalar[0]];
+    for (i = 1; i < SCALAR_BYTES; ++i) {
+        int shift;
+
+        for (shift = 6; shift >= 0; shift -= 2) {
+            const unsigned u = ((unsigned)generator_scalar[i] >> shift) & 3u;
+            const unsigned v = ((unsigned)point_scalar[i] >> shift) & 3u;
+            const unsigned digit = (u << 2) | v;
+
+            point_double(&acc, &acc);
+            point_double(&acc, &acc);
+            if (digit != 0) {
+                point_add(&acc, &acc, &table[digit]);
+            }
+        }
+    }
+    *out = acc;
+}
+
 static void point_rhs(fe *out, const fe *x) {
     fe triple;
 

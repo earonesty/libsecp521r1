@@ -93,6 +93,7 @@ static int check_api(uint8_t key_byte) {
     uint8_t digest[SECP521R1_SHA512_BYTES] = {3};
     secp521r1_pubkey peer, generated;
     secp521r1_ecdsa_signature signature;
+    int recovery_id;
 
     tweak[sizeof(tweak) - 1] = 5;
     if (!secp521r1_ec_pubkey_create(&peer, tweak)) {
@@ -106,6 +107,7 @@ static int check_api(uint8_t key_byte) {
     (void)secp521r1_ec_pubkey_create(&generated, key);
     (void)secp521r1_ecdh_raw(secret, &peer, key);
     (void)secp521r1_ecdsa_sign_sha512(&signature, digest, key);
+    (void)secp521r1_ecdsa_sign_recoverable_sha512(&signature, &recovery_id, digest, key);
     (void)secp521r1_ec_seckey_negate(key);
     (void)secp521r1_ec_seckey_tweak_add(key, tweak);
     (void)secp521r1_ec_seckey_tweak_mul(key, tweak);

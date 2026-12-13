@@ -64,13 +64,19 @@ void scalar_mul(scalar *out, const scalar *a, const scalar *b) {
     scalar_montgomery_mul(out, a, b);
 }
 
-uint32_t scalar_decode(scalar *out, const uint8_t bytes[SCALAR_BYTES]) {
+uint32_t scalar_decode_reduce_check(scalar *out, const uint8_t bytes[SCALAR_BYTES]) {
     scalar raw, difference;
     uint32_t valid;
 
     limbs_decode(raw.limb, bytes);
     valid = limbs_sub(difference.limb, raw.limb, order.limb);
     scalar_montgomery_mul(out, &raw, &r_squared);
+    return valid;
+}
+
+uint32_t scalar_decode(scalar *out, const uint8_t bytes[SCALAR_BYTES]) {
+    const uint32_t valid = scalar_decode_reduce_check(out, bytes);
+
     scalar_select(out, &zero, out, valid);
     return valid;
 }
@@ -86,6 +92,14 @@ void scalar_encode(uint8_t bytes[SCALAR_BYTES], const scalar *a) {
     scalar raw;
 
     scalar_montgomery_mul(&raw, a, &one);
+    limbs_encode(bytes, raw.limb);
+}
+
+void scalar_encode_plus_order(uint8_t bytes[SCALAR_BYTES], const scalar *a) {
+    scalar raw;
+
+    scalar_montgomery_mul(&raw, a, &one);
+    limbs_add(raw.limb, raw.limb, order.limb, UINT32_MAX);
     limbs_encode(bytes, raw.limb);
 }
 

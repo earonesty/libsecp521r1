@@ -15,7 +15,11 @@ typedef struct {
  * decoder reduces every 528-bit input modulo n. */
 uint32_t scalar_decode(scalar *out, const uint8_t bytes[SCALAR_BYTES]);
 void scalar_decode_reduce(scalar *out, const uint8_t bytes[SCALAR_BYTES]);
+/* Reduce the input and return 1 if the original input was below n. */
+uint32_t scalar_decode_reduce_check(scalar *out, const uint8_t bytes[SCALAR_BYTES]);
 void scalar_encode(uint8_t bytes[SCALAR_BYTES], const scalar *a);
+/* Encode the ordinary representative plus n without reducing the sum. */
+void scalar_encode_plus_order(uint8_t bytes[SCALAR_BYTES], const scalar *a);
 
 /* The output may alias any input. Inversion maps zero to zero. */
 void scalar_add(scalar *out, const scalar *a, const scalar *b);

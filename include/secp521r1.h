@@ -108,6 +108,21 @@ SECP521R1_EXPORT int secp521r1_ecdsa_verify_sha512(const secp521r1_ecdsa_signatu
                                                  const uint8_t digest[SECP521R1_SHA512_BYTES],
                                                  const secp521r1_pubkey *key);
 
+/* Sign as above and also return a recovery identifier in [0, 3]. Bit 0
+ * selects the parity of the nonce point's y coordinate. Bit 1 selects
+ * x = r + n instead of x = r. Both outputs are cleared on failure. */
+SECP521R1_EXPORT int secp521r1_ecdsa_sign_recoverable_sha512(secp521r1_ecdsa_signature *out, int *recovery_id,
+                                                           const uint8_t digest[SECP521R1_SHA512_BYTES],
+                                                           const uint8_t seckey[SECP521R1_SECKEY_BYTES]);
+
+/* Recover the public key selected by an ECDSA signature and its recovery
+ * identifier. The identifier is tied to the supplied S representative.
+ * Flip its low bit if normalizing high-S. The recovered key still needs
+ * authentication by the caller's protocol. Failure clears out. */
+SECP521R1_EXPORT int secp521r1_ecdsa_recover_sha512(secp521r1_pubkey *out,
+                                                  const secp521r1_ecdsa_signature *signature,
+                                                  int recovery_id, const uint8_t digest[SECP521R1_SHA512_BYTES]);
+
 #ifdef __cplusplus
 }
 #endif

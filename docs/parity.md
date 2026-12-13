@@ -169,6 +169,51 @@ DER and 318 compact [Wycheproof signature cases][wycheproof] run offline,
 including malformed encodings and arithmetic edge cases. Memcheck covers
 signing with both valid and invalid secret keys.
 
+## Recovery and public joint multiplication
+
+Recovery follows SEC 1 section 4.1.6. As in the upstream recovery module,
+bit 0 of the recovery identifier gives the parity of the nonce point and
+bit 1 selects `x = r + n`. Signing adjusts the parity bit when normalizing
+`s`. The recovery operation takes an identifier for the signature as
+provided, including high-S input. Recovery tests compare the identifiers
+with OpenSSL nonce points for RFC 6979 cases, cover both parities of a point
+at `x = n + 1`, and reject out-of-field lifts and infinity.
+
+Verification and recovery share a variable-time, two-bit form of Shamir's
+trick for computing `u*G + v*Q`. The table indices and skipped additions
+depend on public scalars. Secret-key operations continue to use the uniform
+single-scalar multiplication path. Upstream also uses joint multiplication,
+with larger precomputation, wNAF recoding, and a secp256k1 endomorphism.
+
+## End-to-end benchmark
+
+The benchmark reports minimum, median, and maximum CPU time over five
+samples using the public API and deterministic
+benchmark data. Build and run it with
+
+```sh
+cmake -S . -B build-bench -DCMAKE_BUILD_TYPE=Release -DSECP521R1_BENCHMARKS=ON -DBUILD_TESTING=OFF
+cmake --build build-bench --parallel
+build-bench/bench_api 150
+openssl speed -seconds 2 ecdsap521 ecdhp521
+```
+
+On the baseline Ryzen 9 8945HS host, GCC 13.3.0 Release builds measured
+the following median times. The earlier P-521 build is commit
+`1e25fec618c0cb5a212678082069d1fa91e354b2`, linked to the same benchmark
+source. OpenSSL 3.0.13 used its own P-521 speed harness and signing mode.
+
+| Operation | Earlier P-521 (µs) | Joint multiplication (µs) | OpenSSL P-521 (µs) |
+| --- | ---: | ---: | ---: |
+| Key creation | 1,535.8 | 1,528.5 | |
+| ECDSA signing | 1,673.7 | 1,672.7 | 236.0 |
+| ECDSA verification | 3,272.1 | 1,951.6 | 435.9 |
+| Raw ECDH | 1,540.5 | 1,519.9 | 248.8 |
+
+Joint multiplication reduced median verification time by 40% on this host.
+The OpenSSL results establish the remaining same-curve performance gap.
+The pinned libsecp256k1 timings above are a reference from a different curve.
+
 [upstream]: https://github.com/bitcoin-core/secp256k1/tree/6e2c8bc4ecdc6e71dbe7a368f360d8d453ce435d
 [curve]: https://csrc.nist.gov/pubs/sp/800/186/final
 [ecdsa]: https://csrc.nist.gov/pubs/fips/186-5/final
