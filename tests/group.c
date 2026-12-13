@@ -1,0 +1,214 @@
+#include "group.h"
+#include "testutil.h"
+
+#include <openssl/bn.h>
+#include <openssl/ec.h>
+#include <openssl/obj_mac.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#define CHECK(condition) do { \
+    if (!(condition)) { \
+        fprintf(stderr, "%s:%d: %s (case %u)\n", __FILE__, __LINE__, #condition, test_case); \
+        exit(EXIT_FAILURE); \
+    } \
+} while (0)
+
+static unsigned test_case;
+
+static void compare(const point *actual, const EC_GROUP *group, const EC_POINT *expected, BN_CTX *ctx) {
+    uint8_t actual_bytes[POINT_UNCOMPRESSED_BYTES], expected_bytes[POINT_UNCOMPRESSED_BYTES];
+    fe x, y;
+
+    if (EC_POINT_is_at_infinity(group, expected)) {
+        CHECK(point_is_infinity(actual));
+        CHECK(!point_to_affine(&x, &y, actual));
+        CHECK(fe_is_zero(&x) && fe_is_zero(&y));
+        CHECK(!point_serialize(actual_bytes, sizeof(actual_bytes), actual));
+        return;
+    }
+
+    CHECK(!point_is_infinity(actual));
+    CHECK(EC_POINT_point2oct(group, expected, POINT_CONVERSION_UNCOMPRESSED,
+                             expected_bytes, sizeof(expected_bytes), ctx) == POINT_UNCOMPRESSED_BYTES);
+    CHECK(point_serialize(actual_bytes, POINT_UNCOMPRESSED_BYTES, actual));
+    CHECK(memcmp(actual_bytes, expected_bytes, POINT_UNCOMPRESSED_BYTES) == 0);
+    CHECK(EC_POINT_point2oct(group, expected, POINT_CONVERSION_COMPRESSED,
+                             expected_bytes, sizeof(expected_bytes), ctx) == POINT_COMPRESSED_BYTES);
+    CHECK(point_serialize(actual_bytes, POINT_COMPRESSED_BYTES, actual));
+    CHECK(memcmp(actual_bytes, expected_bytes, POINT_COMPRESSED_BYTES) == 0);
+}
+
+static void check_parse(point *out, const EC_GROUP *group, const EC_POINT *expected, BN_CTX *ctx) {
+    uint8_t encoded[POINT_UNCOMPRESSED_BYTES];
+
+    ++test_case;
+    CHECK(EC_POINT_point2oct(group, expected, POINT_CONVERSION_COMPRESSED,
+                             encoded, sizeof(encoded), ctx) == POINT_COMPRESSED_BYTES);
+    CHECK(point_parse(out, encoded, POINT_COMPRESSED_BYTES));
+    compare(out, group, expected, ctx);
+    CHECK(EC_POINT_point2oct(group, expected, POINT_CONVERSION_UNCOMPRESSED,
+                             encoded, sizeof(encoded), ctx) == POINT_UNCOMPRESSED_BYTES);
+    CHECK(point_parse(out, encoded, sizeof(encoded)));
+    compare(out, group, expected, ctx);
+}
+
+static void reject(point *out, const uint8_t *encoded, size_t length) {
+    ++test_case;
+    *out = point_generator;
+    CHECK(!point_parse(out, encoded, length));
+    CHECK(point_is_infinity(out));
+}
+
+static void check_invalid(void) {
+    uint8_t encoded[POINT_UNCOMPRESSED_BYTES] = {0};
+    point out;
+
+    reject(&out, NULL, 0);
+    reject(&out, encoded, 1);
+    reject(&out, encoded, POINT_UNCOMPRESSED_BYTES);
+    encoded[0] = 6;
+    reject(&out, encoded, POINT_UNCOMPRESSED_BYTES);
+    reject(&out, encoded, POINT_COMPRESSED_BYTES);
+    encoded[0] = 4;
+    reject(&out, encoded, POINT_UNCOMPRESSED_BYTES); /* (0, 0) */
+    encoded[1] = 2;
+    reject(&out, encoded, POINT_UNCOMPRESSED_BYTES);
+    encoded[1] = 0;
+    encoded[1 + FE_BYTES] = 2;
+    reject(&out, encoded, POINT_UNCOMPRESSED_BYTES);
+
+    memset(encoded + 1, 0xff, FE_BYTES);
+    encoded[0] = 2;
+    encoded[1] = 1;
+    reject(&out, encoded, POINT_COMPRESSED_BYTES); /* x = p */
+    encoded[1] = 2;
+    reject(&out, encoded, POINT_COMPRESSED_BYTES);
+    reject(&out, encoded, POINT_COMPRESSED_BYTES - 1);
+    reject(&out, encoded, POINT_COMPRESSED_BYTES + 1);
+    memset(encoded + 1, 0, FE_BYTES);
+    encoded[FE_BYTES] = 3;
+    reject(&out, encoded, POINT_COMPRESSED_BYTES); /* The right-hand side is a nonsquare. */
+    encoded[0] = 0x5a;
+    CHECK(!point_serialize(encoded, 1, &point_generator));
+    CHECK(encoded[0] == 0x5a);
+}
+
+static void check_basic(const EC_GROUP *group, EC_POINT *expected, BN_CTX *ctx) {
+    const EC_POINT *generator = EC_GROUP_get0_generator(group);
+    const fe scale = {{17}};
+    point parsed, scaled, result, negative;
+
+    check_parse(&parsed, group, generator, ctx);
+    compare(&point_generator, group, generator, ctx);
+
+    point_add(&result, &point_generator, &point_infinity);
+    compare(&result, group, generator, ctx);
+    point_add(&result, &point_infinity, &point_generator);
+    compare(&result, group, generator, ctx);
+
+    CHECK(EC_POINT_set_to_infinity(group, expected));
+    point_add(&result, &point_infinity, &point_infinity);
+    compare(&result, group, expected, ctx);
+    point_double(&result, &point_infinity);
+    compare(&result, group, expected, ctx);
+    point_negate(&negative, &point_generator);
+    point_add(&result, &point_generator, &negative);
+    compare(&result, group, expected, ctx);
+    point_add(&result, &negative, &point_generator);
+    compare(&result, group, expected, ctx);
+
+    CHECK(EC_POINT_copy(expected, generator));
+    CHECK(EC_POINT_invert(group, expected, ctx));
+    compare(&negative, group, expected, ctx);
+    check_parse(&parsed, group, expected, ctx);
+
+    fe_mul(&scaled.x, &point_generator.x, &scale);
+    fe_mul(&scaled.y, &point_generator.y, &scale);
+    fe_mul(&scaled.z, &point_generator.z, &scale);
+    compare(&scaled, group, generator, ctx);
+
+    CHECK(EC_POINT_dbl(group, expected, generator, ctx));
+    point_add(&result, &point_generator, &scaled);
+    compare(&result, group, expected, ctx);
+    point_add(&scaled, &point_generator, &scaled);
+    compare(&scaled, group, expected, ctx);
+    point_double(&parsed, &point_generator);
+    compare(&parsed, group, expected, ctx);
+    parsed = point_generator;
+    point_double(&parsed, &parsed);
+    compare(&parsed, group, expected, ctx);
+}
+
+static void check_mul(const EC_GROUP *group, const EC_POINT *base, const BIGNUM *k,
+                       EC_POINT *expected, BN_CTX *ctx) {
+    point p;
+    scalar value;
+    uint8_t bytes[SCALAR_BYTES];
+
+    check_parse(&p, group, base, ctx);
+    CHECK(BN_bn2binpad(k, bytes, sizeof(bytes)) == SCALAR_BYTES);
+    CHECK(scalar_decode(&value, bytes));
+    CHECK(EC_POINT_mul(group, expected, NULL, base, k, ctx));
+    point_mul(&p, &p, &value);
+    compare(&p, group, expected, ctx);
+}
+
+int main(void) {
+    EC_GROUP *group = EC_GROUP_new_by_curve_name(NID_secp521r1);
+    BN_CTX *ctx = BN_CTX_new();
+    EC_POINT *a, *b, *expected;
+    BIGNUM *number, *k;
+    uint8_t bytes[SCALAR_BYTES];
+    uint32_t state = UINT32_C(0x7a1484d9);
+    unsigned i;
+
+    CHECK(group != NULL && ctx != NULL);
+    a = EC_POINT_new(group);
+    b = EC_POINT_new(group);
+    expected = EC_POINT_new(group);
+    CHECK(a != NULL && b != NULL && expected != NULL);
+    BN_CTX_start(ctx);
+    number = BN_CTX_get(ctx);
+    k = BN_CTX_get(ctx);
+    CHECK(k != NULL);
+
+    check_basic(group, expected, ctx);
+    check_invalid();
+    BN_zero(k);
+    check_mul(group, EC_GROUP_get0_generator(group), k, expected, ctx);
+    CHECK(BN_one(k));
+    check_mul(group, EC_GROUP_get0_generator(group), k, expected, ctx);
+    CHECK(BN_copy(k, EC_GROUP_get0_order(group)) != NULL && BN_sub_word(k, 1));
+    check_mul(group, EC_GROUP_get0_generator(group), k, expected, ctx);
+    CHECK(BN_copy(k, BN_value_one()) != NULL && BN_lshift(k, k, 520));
+    check_mul(group, EC_GROUP_get0_generator(group), k, expected, ctx);
+
+    CHECK(EC_POINT_copy(a, EC_GROUP_get0_generator(group)));
+    for (i = 0; i < 64; ++i) {
+        point pa, pb;
+        test_random_bytes(bytes, sizeof(bytes), &state);
+        CHECK(BN_bin2bn(bytes, sizeof(bytes), number) != NULL);
+        CHECK(BN_nnmod(k, number, EC_GROUP_get0_order(group), ctx));
+        CHECK(EC_POINT_mul(group, b, k, NULL, NULL, ctx));
+        check_parse(&pa, group, a, ctx);
+        check_parse(&pb, group, b, ctx);
+        CHECK(EC_POINT_add(group, expected, a, b, ctx));
+        point_add(&pa, &pa, &pb);
+        compare(&pa, group, expected, ctx);
+        CHECK(EC_POINT_copy(a, b));
+        if (i < 32) {
+            check_mul(group, a, k, expected, ctx);
+        }
+    }
+
+    BN_CTX_end(ctx);
+    BN_CTX_free(ctx);
+    EC_POINT_free(a);
+    EC_POINT_free(b);
+    EC_POINT_free(expected);
+    EC_GROUP_free(group);
+    printf("%u P-521 point encoding checks passed, including OpenSSL differential checks\n", test_case);
+    return EXIT_SUCCESS;
+}

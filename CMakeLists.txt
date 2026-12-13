@@ -8,7 +8,7 @@ set(CMAKE_C_STANDARD 99)
 set(CMAKE_C_STANDARD_REQUIRED ON)
 set(CMAKE_C_EXTENSIONS OFF)
 
-add_library(secp521r1_arithmetic OBJECT src/field.c src/scalar.c)
+add_library(secp521r1_arithmetic OBJECT src/field.c src/scalar.c src/group.c)
 target_include_directories(secp521r1_arithmetic PUBLIC src)
 target_compile_options(secp521r1_arithmetic PRIVATE
     $<$<C_COMPILER_ID:GNU,Clang,AppleClang>:-Wall;-Wextra;-Wconversion;-Wshadow;-Wpedantic>)
@@ -20,13 +20,11 @@ endif()
 
 if(BUILD_TESTING)
     find_package(OpenSSL 3.0 REQUIRED COMPONENTS Crypto)
-    add_executable(test_field tests/field.c)
-    target_link_libraries(test_field PRIVATE secp521r1_arithmetic OpenSSL::Crypto)
-    add_test(NAME secp521r1.field COMMAND test_field)
-
-    add_executable(test_scalar tests/scalar.c)
-    target_link_libraries(test_scalar PRIVATE secp521r1_arithmetic OpenSSL::Crypto)
-    add_test(NAME secp521r1.scalar COMMAND test_scalar)
+    foreach(suite IN ITEMS field scalar group)
+        add_executable(test_${suite} tests/${suite}.c)
+        target_link_libraries(test_${suite} PRIVATE secp521r1_arithmetic OpenSSL::Crypto)
+        add_test(NAME secp521r1.${suite} COMMAND test_${suite})
+    endforeach()
 
     if(SECP521R1_CTIME_TESTS)
         find_program(VALGRIND_EXECUTABLE valgrind REQUIRED)

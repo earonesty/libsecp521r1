@@ -1,4 +1,5 @@
 #include "scalar.h"
+#include "clear.h"
 
 /* NIST SP 800-186, section 3.2.1.5. Limbs are little-endian. */
 static const scalar order = {{
@@ -131,6 +132,8 @@ void scalar_inverse(scalar *out, const scalar *a) {
         }
     }
     *out = value;
+    secure_clear(&value, sizeof(value));
+    secure_clear(powers, sizeof(powers));
 }
 
 uint32_t scalar_equal(const scalar *a, const scalar *b) {

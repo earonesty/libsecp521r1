@@ -103,7 +103,32 @@ inversion, and arithmetic against OpenSSL BIGNUM. Memcheck marks encoded
 scalar inputs secret and exercises both decode paths, arithmetic, comparison,
 selection, and encoding.
 
+## Point arithmetic and encoding
+
+Upstream covers the same group operations with secp256k1-specific Jacobian
+formulas. P-521 uses homogeneous projective coordinates with the complete
+addition and exception-free doubling formulas in algorithms 4 and 6 of
+[Renes, Costello, and Batina][rcb]. Addition uses one formula for ordinary
+pairs, infinity, equal points, and inverse pairs. The test suite compares
+these cases and randomly generated points with OpenSSL, including equivalent
+projective representations and in-place operations.
+
+Variable-base multiplication consumes 521 scalar bits in a fixed sequence of
+four-bit windows after the leading bit. Each lookup scans the full table.
+Memcheck covers the arithmetic and affine conversion with secret scalar
+and coordinate inputs. This is the baseline for fixed-base precomputation
+and faster public verification. Explicit clearing covers the multiplication
+table, accumulator, selected point, and serialized scalar.
+
+Finite point encoding follows [SEC 1 v2.0][sec1], sections 2.3.3 and 2.3.4.
+The profile accepts 67-byte compressed and 133-byte uncompressed encodings.
+It rejects the point at infinity, hybrid prefixes, noncanonical coordinates,
+and points that do not satisfy the P-521 equation. The curve has cofactor
+one, so every finite on-curve point is in the prime-order group.
+
 [upstream]: https://github.com/bitcoin-core/secp256k1/tree/6e2c8bc4ecdc6e71dbe7a368f360d8d453ce435d
 [curve]: https://csrc.nist.gov/pubs/sp/800/186/final
 [ecdsa]: https://csrc.nist.gov/pubs/fips/186-5/final
 [hac]: https://cacr.uwaterloo.ca/hac/about/chap14.pdf
+[rcb]: https://www.microsoft.com/en-us/research/wp-content/uploads/2016/06/complete-2.pdf
+[sec1]: https://www.secg.org/sec1-v2.pdf

@@ -7,9 +7,10 @@ documentation.
 
 The current implementation is internal portable field and scalar arithmetic.
 Both layers support canonical encoding, addition, subtraction, multiplication,
-and inversion. The field also supports square roots. The test suites check
-boundary cases and deterministic random inputs against OpenSSL's BIGNUM
-implementation.
+and inversion. The field also supports square roots. The internal group layer
+implements point addition, doubling, scalar multiplication, and finite SEC 1
+point encoding. The test suites check boundary cases and deterministic random
+inputs against OpenSSL.
 The public cryptographic API and release verification are pending.
 
 Build and run the tests with CMake 3.22 or newer, a C99 compiler, and OpenSSL 3

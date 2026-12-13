@@ -1,4 +1,5 @@
 #include "field.h"
+#include "group.h"
 #include "scalar.h"
 
 #include <stdio.h>
@@ -64,6 +65,27 @@ static int check_scalar(const uint8_t *x, const uint8_t *y) {
     return 1;
 }
 
+static int check_group(uint8_t top_bit) {
+    uint8_t bytes[SCALAR_BYTES] = {0};
+    point base = point_generator, result;
+    scalar key;
+    fe x, y;
+    uint32_t finite;
+
+    bytes[0] = top_bit;
+    if (!mark_secret(bytes, sizeof(bytes)) || !mark_secret(&base, sizeof(base))) {
+        return 0;
+    }
+    (void)scalar_decode(&key, bytes);
+    point_mul(&result, &base, &key);
+    point_negate(&base, &base);
+    point_add(&result, &result, &base);
+    point_double(&result, &result);
+    finite = point_to_affine(&x, &y, &result);
+    fe_select(&x, &x, &y, finite);
+    return 1;
+}
+
 int main(void) {
     const fe values[] = {
         {{0}},
@@ -93,5 +115,5 @@ int main(void) {
             }
         }
     }
-    return EXIT_SUCCESS;
+    return check_group(0) && check_group(1) ? EXIT_SUCCESS : EXIT_FAILURE;
 }
