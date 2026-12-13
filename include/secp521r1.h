@@ -13,7 +13,9 @@ enum {
     SECP521R1_SECKEY_BYTES = 66,
     SECP521R1_COMPRESSED_BYTES = 67,
     SECP521R1_UNCOMPRESSED_BYTES = 133,
-    SECP521R1_ECDH_BYTES = 66
+    SECP521R1_ECDH_BYTES = 66,
+    SECP521R1_SHA512_BYTES = 64,
+    SECP521R1_COMPACT_SIGNATURE_BYTES = 132
 };
 
 typedef enum {
@@ -26,6 +28,11 @@ typedef enum {
 typedef struct {
     uint8_t data[132];
 } secp521r1_pubkey;
+
+/* Copyable opaque ECDSA signature. Serialize it for exchange or storage. */
+typedef struct {
+    uint8_t data[SECP521R1_COMPACT_SIGNATURE_BYTES];
+} secp521r1_ecdsa_signature;
 
 /* Functions return 1 on success and 0 on failure. Secret keys and tweaks
  * are fixed-width, big-endian integers. A secret key must be in [1, n-1].
@@ -64,6 +71,31 @@ SECP521R1_EXPORT int secp521r1_ec_pubkey_combine(secp521r1_pubkey *out,
  * cleared. Output may alias the secret key buffer. */
 SECP521R1_EXPORT int secp521r1_ecdh_raw(uint8_t out[SECP521R1_ECDH_BYTES], const secp521r1_pubkey *peer,
                                       const uint8_t seckey[SECP521R1_SECKEY_BYTES]);
+
+/* Compact ECDSA encoding is r || s, each a 66-byte big-endian integer in
+ * [1, n-1]. Parsing accepts either S representative. Both functions clear
+ * their writable output on failure. */
+SECP521R1_EXPORT int secp521r1_ecdsa_signature_parse_compact(secp521r1_ecdsa_signature *out,
+                                                           const uint8_t input[SECP521R1_COMPACT_SIGNATURE_BYTES]);
+SECP521R1_EXPORT int secp521r1_ecdsa_signature_serialize_compact(uint8_t out[SECP521R1_COMPACT_SIGNATURE_BYTES],
+                                                               const secp521r1_ecdsa_signature *signature);
+
+/* Write the low-S form and return 1 if S changed. Return 0 for a signature
+ * already in low-S form or an invalid input. The latter clears the output.
+ * Pass a null output to check whether normalization is required. */
+SECP521R1_EXPORT int secp521r1_ecdsa_signature_normalize(secp521r1_ecdsa_signature *out,
+                                                       const secp521r1_ecdsa_signature *signature);
+
+/* Sign a precomputed SHA-512 digest using RFC 6979 deterministic nonces.
+ * Signing emits low-S signatures and clears the output on failure.
+ * Verification requires low-S. Normalize first to accept a protocol's
+ * otherwise valid high-S signatures. */
+SECP521R1_EXPORT int secp521r1_ecdsa_sign_sha512(secp521r1_ecdsa_signature *out,
+                                               const uint8_t digest[SECP521R1_SHA512_BYTES],
+                                               const uint8_t seckey[SECP521R1_SECKEY_BYTES]);
+SECP521R1_EXPORT int secp521r1_ecdsa_verify_sha512(const secp521r1_ecdsa_signature *signature,
+                                                 const uint8_t digest[SECP521R1_SHA512_BYTES],
+                                                 const secp521r1_pubkey *key);
 
 #ifdef __cplusplus
 }

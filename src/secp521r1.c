@@ -1,8 +1,13 @@
 #include "secp521r1.h"
 #include "clear.h"
 #include "group.h"
+#include "nonce.h"
 
 #include <string.h>
+
+#ifdef SECP521R1_MEMCHECK
+#include <valgrind/memcheck.h>
+#endif
 
 static uint32_t secret_key_decode(scalar *out, const uint8_t *seckey) {
     const uint32_t in_range = scalar_decode(out, seckey);
@@ -257,4 +262,190 @@ int secp521r1_ecdh_raw(uint8_t out[SECP521R1_ECDH_BYTES], const secp521r1_pubkey
     secure_clear(&x, sizeof(x));
     secure_clear(&y, sizeof(y));
     return (int)valid;
+}
+
+static uint32_t signature_decode(scalar *r, scalar *s, const uint8_t *encoded) {
+    uint32_t valid = secret_key_decode(r, encoded);
+
+    return valid & secret_key_decode(s, encoded + SCALAR_BYTES);
+}
+
+static int signature_load(scalar *r, scalar *s, const secp521r1_ecdsa_signature *signature) {
+    return signature != NULL && signature_decode(r, s, signature->data);
+}
+
+static void signature_store(secp521r1_ecdsa_signature *out, const scalar *r, const scalar *s) {
+    scalar_encode(out->data, r);
+    scalar_encode(out->data + SCALAR_BYTES, s);
+}
+
+int secp521r1_ecdsa_signature_parse_compact(secp521r1_ecdsa_signature *out,
+                                           const uint8_t input[SECP521R1_COMPACT_SIGNATURE_BYTES]) {
+    scalar r, s;
+
+    if (out == NULL) {
+        return 0;
+    }
+    if (input == NULL || !signature_decode(&r, &s, input)) {
+        memset(out, 0, sizeof(*out));
+        return 0;
+    }
+    memmove(out->data, input, sizeof(out->data));
+    return 1;
+}
+
+int secp521r1_ecdsa_signature_serialize_compact(uint8_t out[SECP521R1_COMPACT_SIGNATURE_BYTES],
+                                                const secp521r1_ecdsa_signature *signature) {
+    scalar r, s;
+
+    if (out == NULL) {
+        return 0;
+    }
+    if (!signature_load(&r, &s, signature)) {
+        memset(out, 0, SECP521R1_COMPACT_SIGNATURE_BYTES);
+        return 0;
+    }
+    memmove(out, signature->data, sizeof(signature->data));
+    return 1;
+}
+
+static uint32_t scalar_normalize_s(scalar *s) {
+    scalar negative;
+    const uint32_t high = scalar_is_high(s);
+
+    scalar_negate(&negative, s);
+    scalar_select(s, s, &negative, high);
+    secure_clear(&negative, sizeof(negative));
+    return high;
+}
+
+int secp521r1_ecdsa_signature_normalize(secp521r1_ecdsa_signature *out,
+                                        const secp521r1_ecdsa_signature *signature) {
+    scalar r, s;
+    uint32_t high;
+
+    if (!signature_load(&r, &s, signature)) {
+        if (out != NULL) {
+            memset(out, 0, sizeof(*out));
+        }
+        return 0;
+    }
+    high = scalar_normalize_s(&s);
+    if (out != NULL) {
+        signature_store(out, &r, &s);
+    }
+    return (int)high;
+}
+
+/* For a 512-bit digest, the ECDSA left truncation and reduction leave
+ * the digest unchanged before conversion to the scalar representation. */
+static void digest_scalar(scalar *out, const uint8_t *digest) {
+    uint8_t padded[SCALAR_BYTES] = {0};
+
+    memcpy(padded + sizeof(padded) - SHA512_BYTES, digest, SHA512_BYTES);
+    scalar_decode_reduce(out, padded);
+}
+
+static uint32_t point_x_scalar(scalar *out, const point *p) {
+    uint8_t encoded[FE_BYTES];
+    fe x, y;
+    const uint32_t finite = point_to_affine(&x, &y, p);
+
+    fe_encode(encoded, &x);
+    scalar_decode_reduce(out, encoded);
+    secure_clear(encoded, sizeof(encoded));
+    secure_clear(&x, sizeof(x));
+    secure_clear(&y, sizeof(y));
+    return finite;
+}
+
+static uint32_t sign_candidate(scalar *r, scalar *s, const scalar *key, const scalar *digest, const scalar *k) {
+    point ephemeral;
+    scalar inverse;
+    uint32_t finite;
+
+    point_mul(&ephemeral, &point_generator, k);
+    finite = point_x_scalar(r, &ephemeral);
+    scalar_inverse(&inverse, k);
+    scalar_mul(s, r, key);
+    scalar_add(s, s, digest);
+    scalar_mul(s, s, &inverse);
+    secure_clear(&inverse, sizeof(inverse));
+    secure_clear(&ephemeral, sizeof(ephemeral));
+    return finite & (scalar_is_zero(r) ^ 1u) & (scalar_is_zero(s) ^ 1u);
+}
+
+static int disclose_retry_result(uint32_t flag) {
+    /* The RFC 6979 retry decision exposes only an exceptional failure.
+     * It occurs when k is outside [1,n-1] or a signature component is
+     * zero. Keep secret-key validity out of this decision. */
+#ifdef SECP521R1_MEMCHECK
+    VALGRIND_MAKE_MEM_DEFINED(&flag, sizeof(flag));
+#endif
+    return (int)flag;
+}
+
+int secp521r1_ecdsa_sign_sha512(secp521r1_ecdsa_signature *out, const uint8_t digest[SECP521R1_SHA512_BYTES],
+                               const uint8_t seckey[SECP521R1_SECKEY_BYTES]) {
+    static const uint8_t one[SCALAR_BYTES] = {[SCALAR_BYTES - 1] = 1};
+    uint8_t encoded[SCALAR_BYTES];
+    scalar key, fallback, message, k, r, s;
+    rfc6979_nonce nonce;
+    uint32_t valid, success;
+
+    if (out == NULL) {
+        return 0;
+    }
+    if (digest == NULL || seckey == NULL) {
+        memset(out, 0, sizeof(*out));
+        return 0;
+    }
+    valid = secret_key_decode(&key, seckey);
+    scalar_decode_reduce(&fallback, one);
+    scalar_select(&key, &fallback, &key, valid);
+    scalar_encode(encoded, &key);
+    rfc6979_nonce_init(&nonce, encoded, digest);
+    digest_scalar(&message, digest);
+    do {
+        rfc6979_nonce_generate(&nonce, encoded);
+        success = secret_key_decode(&k, encoded);
+        if (disclose_retry_result(success)) {
+            success = sign_candidate(&r, &s, &key, &message, &k);
+            if (disclose_retry_result(success)) {
+                break;
+            }
+        }
+    } while (1);
+    scalar_normalize_s(&s);
+    signature_store(out, &r, &s);
+    mask_bytes(out->data, sizeof(out->data), valid);
+
+    rfc6979_nonce_clear(&nonce);
+    secure_clear(encoded, sizeof(encoded));
+    secure_clear(&key, sizeof(key));
+    secure_clear(&k, sizeof(k));
+    secure_clear(&r, sizeof(r));
+    secure_clear(&s, sizeof(s));
+    return (int)valid;
+}
+
+int secp521r1_ecdsa_verify_sha512(const secp521r1_ecdsa_signature *signature,
+                                  const uint8_t digest[SECP521R1_SHA512_BYTES],
+                                  const secp521r1_pubkey *key) {
+    scalar r, s, x, u, v;
+    point q, sum;
+    uint32_t finite;
+
+    if (digest == NULL || !signature_load(&r, &s, signature) || scalar_is_high(&s) || !pubkey_load(&q, key)) {
+        return 0;
+    }
+    digest_scalar(&u, digest);
+    scalar_inverse(&s, &s);
+    scalar_mul(&u, &u, &s);
+    scalar_mul(&v, &r, &s);
+    point_mul(&sum, &point_generator, &u);
+    point_mul(&q, &q, &v);
+    point_add(&sum, &sum, &q);
+    finite = point_x_scalar(&x, &sum);
+    return (int)(finite & scalar_equal(&x, &r));
 }

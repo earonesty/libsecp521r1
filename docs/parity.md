@@ -144,6 +144,23 @@ through public parsing and ECDH entry points. OpenSSL tests also exercise
 key creation, tweaks, combination and SEC 1 serialization. Memcheck taints
 private keys before public key creation, ECDH and private key tweaks.
 
+## ECDSA
+
+The initial public ECDSA API takes precomputed SHA-512 digests. The signing
+nonce stream uses HMAC-SHA-512, adapting the [RFC 6979][rfc6979] procedure to
+P-521. Generating a candidate takes two HMAC outputs because the scalar is
+521 bits wide. The retry rules and low-S normalization follow the upstream
+signing structure, with only the candidate and signature success decisions
+released for timing purposes. The private-key validity flag is folded into
+the final result after those decisions.
+
+As with upstream, the default verifier rejects high-S signatures. Callers can
+normalize high-S input when their protocol permits it. Compact signatures
+are 132 bytes. Strict DER, recovery, and accelerated joint multiplication
+remain open. Tests check [RFC 6979 Appendix A.2.7][rfc6979], a retry vector, an
+[RFC 4231 HMAC known-answer case][rfc4231], and OpenSSL verification of the
+signed output. Memcheck covers signing with both valid and invalid secret keys.
+
 [upstream]: https://github.com/bitcoin-core/secp256k1/tree/6e2c8bc4ecdc6e71dbe7a368f360d8d453ce435d
 [curve]: https://csrc.nist.gov/pubs/sp/800/186/final
 [ecdsa]: https://csrc.nist.gov/pubs/fips/186-5/final
@@ -151,3 +168,5 @@ private keys before public key creation, ECDH and private key tweaks.
 [rcb]: https://www.microsoft.com/en-us/research/wp-content/uploads/2016/06/complete-2.pdf
 [sec1]: https://www.secg.org/sec1-v2.pdf
 [wycheproof]: ../tests/vectors/README.md
+[rfc6979]: https://www.rfc-editor.org/rfc/rfc6979.html#appendix-A.2.7
+[rfc4231]: https://www.rfc-editor.org/rfc/rfc4231.html#section-4.2

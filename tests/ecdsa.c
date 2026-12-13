@@ -1,0 +1,179 @@
+#include "secp521r1.h"
+#include "rfc6979_p521.h"
+#include "testutil.h"
+
+#include <openssl/bn.h>
+#include <openssl/core_names.h>
+#include <openssl/ec.h>
+#include <openssl/evp.h>
+#include <openssl/obj_mac.h>
+#include <openssl/params.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#define CHECK(condition) do { \
+    if (!(condition)) { \
+        fprintf(stderr, "%s:%d: %s\n", __FILE__, __LINE__, #condition); \
+        exit(EXIT_FAILURE); \
+    } \
+} while (0)
+
+static void expected_hex(uint8_t *out, size_t length, const char *hex) {
+    BIGNUM *number = NULL;
+
+    CHECK(BN_hex2bn(&number, hex) > 0);
+    CHECK(BN_bn2binpad(number, out, (int)length) == (int)length);
+    BN_free(number);
+}
+
+static void openssl_verify(const secp521r1_pubkey *key, const uint8_t *digest,
+                            const uint8_t *compact) {
+    char curve[] = "secp521r1";
+    uint8_t encoded[SECP521R1_UNCOMPRESSED_BYTES], der[141], *der_ptr = der;
+    size_t outlen = sizeof(encoded);
+    EVP_PKEY *provider_key = NULL;
+    EVP_PKEY_CTX *setup = EVP_PKEY_CTX_new_from_name(NULL, "EC", NULL), *verify;
+    ECDSA_SIG *signature = ECDSA_SIG_new();
+    BIGNUM *r = BN_bin2bn(compact, SECP521R1_SECKEY_BYTES, NULL);
+    BIGNUM *s = BN_bin2bn(compact + SECP521R1_SECKEY_BYTES, SECP521R1_SECKEY_BYTES, NULL);
+    int der_length;
+    OSSL_PARAM params[] = {
+        OSSL_PARAM_utf8_string(OSSL_PKEY_PARAM_GROUP_NAME, curve, 0),
+        OSSL_PARAM_octet_string(OSSL_PKEY_PARAM_PUB_KEY, encoded, sizeof(encoded)),
+        OSSL_PARAM_END
+    };
+
+    CHECK(setup != NULL && signature != NULL && r != NULL && s != NULL);
+    CHECK(secp521r1_ec_pubkey_serialize(encoded, &outlen, key, SECP521R1_EC_UNCOMPRESSED));
+    CHECK(EVP_PKEY_fromdata_init(setup) > 0);
+    CHECK(EVP_PKEY_fromdata(setup, &provider_key, EVP_PKEY_PUBLIC_KEY, params) > 0);
+    verify = EVP_PKEY_CTX_new(provider_key, NULL);
+    CHECK(verify != NULL);
+    CHECK(ECDSA_SIG_set0(signature, r, s));
+    der_length = i2d_ECDSA_SIG(signature, NULL);
+    CHECK(der_length > 0 && (size_t)der_length <= sizeof(der));
+    CHECK(i2d_ECDSA_SIG(signature, &der_ptr) == der_length);
+    CHECK(EVP_PKEY_verify_init(verify) > 0);
+    CHECK(EVP_PKEY_CTX_set_signature_md(verify, EVP_sha512()) > 0);
+    CHECK(EVP_PKEY_verify(verify, der, (size_t)der_length, digest, SECP521R1_SHA512_BYTES) == 1);
+
+    ECDSA_SIG_free(signature);
+    EVP_PKEY_CTX_free(verify);
+    EVP_PKEY_free(provider_key);
+    EVP_PKEY_CTX_free(setup);
+}
+
+static void check_vectors(const BIGNUM *order) {
+    uint8_t key[SECP521R1_SECKEY_BYTES], digest[SECP521R1_SHA512_BYTES];
+    uint8_t expected[SECP521R1_COMPACT_SIGNATURE_BYTES], actual[SECP521R1_COMPACT_SIGNATURE_BYTES];
+    const unsigned half = SECP521R1_SECKEY_BYTES;
+    secp521r1_ecdsa_signature signed_msg, canonical, original, again;
+    secp521r1_pubkey public_key;
+    unsigned i, length;
+    BIGNUM *s = BN_new();
+
+    CHECK(s != NULL);
+    expected_hex(key, sizeof(key), rfc6979_p521_key);
+    CHECK(secp521r1_ec_pubkey_create(&public_key, key));
+    for (i = 0; i < sizeof(rfc6979_p521_cases) / sizeof(rfc6979_p521_cases[0]); ++i) {
+        const char *text = rfc6979_p521_cases[i].message;
+
+        CHECK(EVP_Digest(text, strlen(text), digest, &length, EVP_sha512(), NULL));
+        CHECK(length == SECP521R1_SHA512_BYTES);
+        expected_hex(expected, half, rfc6979_p521_cases[i].r);
+        expected_hex(expected + half, half, rfc6979_p521_cases[i].s);
+        CHECK(secp521r1_ecdsa_signature_parse_compact(&original, expected));
+        CHECK(secp521r1_ecdsa_verify_sha512(&original, digest, &public_key) == (i == 0));
+        openssl_verify(&public_key, digest, expected);
+        CHECK(secp521r1_ecdsa_signature_normalize(NULL, &original) == (i != 0));
+        CHECK(secp521r1_ecdsa_signature_normalize(&canonical, &original) == (i != 0));
+        if (i != 0) {
+            CHECK(BN_bin2bn(expected + half, (int)half, s) != NULL);
+            CHECK(BN_sub(s, order, s));
+            CHECK(BN_bn2binpad(s, expected + half, (int)half) == (int)half);
+        }
+        CHECK(secp521r1_ecdsa_sign_sha512(&signed_msg, digest, key));
+        CHECK(secp521r1_ecdsa_sign_sha512(&again, digest, key));
+        CHECK(secp521r1_ecdsa_signature_serialize_compact(actual, &signed_msg));
+        CHECK(memcmp(actual, expected, sizeof(expected)) == 0);
+        CHECK(memcmp(&signed_msg, &again, sizeof(again)) == 0);
+        CHECK(memcmp(&signed_msg, &canonical, sizeof(canonical)) == 0);
+        CHECK(secp521r1_ecdsa_verify_sha512(&signed_msg, digest, &public_key));
+        openssl_verify(&public_key, digest, actual);
+        digest[0] ^= 1;
+        CHECK(!secp521r1_ecdsa_verify_sha512(&signed_msg, digest, &public_key));
+    }
+    BN_free(s);
+}
+
+static void check_failures(const BIGNUM *order) {
+    uint8_t key[SECP521R1_SECKEY_BYTES] = {0}, digest[SECP521R1_SHA512_BYTES] = {0};
+    uint8_t encoded[SECP521R1_COMPACT_SIGNATURE_BYTES] = {0}, zeros[sizeof(encoded)] = {0};
+    secp521r1_ecdsa_signature signature;
+    secp521r1_pubkey public_key;
+
+    memset(&signature, 0xff, sizeof(signature));
+    CHECK(!secp521r1_ecdsa_sign_sha512(&signature, digest, key));
+    CHECK(memcmp(signature.data, zeros, sizeof(zeros)) == 0);
+    CHECK(!secp521r1_ecdsa_sign_sha512(&signature, NULL, key));
+    CHECK(!secp521r1_ecdsa_sign_sha512(&signature, digest, NULL));
+    CHECK(!secp521r1_ecdsa_sign_sha512(NULL, digest, key));
+    CHECK(!secp521r1_ecdsa_signature_parse_compact(&signature, encoded));
+    CHECK(!secp521r1_ecdsa_signature_parse_compact(&signature, NULL));
+    CHECK(!secp521r1_ecdsa_signature_parse_compact(NULL, encoded));
+    CHECK(!secp521r1_ecdsa_signature_serialize_compact(encoded, &signature));
+    CHECK(!secp521r1_ecdsa_signature_serialize_compact(NULL, &signature));
+    CHECK(!secp521r1_ecdsa_signature_normalize(NULL, &signature));
+    CHECK(!secp521r1_ecdsa_signature_normalize(&signature, &signature));
+    CHECK(!secp521r1_ecdsa_verify_sha512(&signature, NULL, &public_key));
+    CHECK(!secp521r1_ecdsa_verify_sha512(NULL, digest, &public_key));
+
+    CHECK(BN_bn2binpad(order, encoded, SECP521R1_SECKEY_BYTES) == SECP521R1_SECKEY_BYTES);
+    encoded[sizeof(encoded) - 1] = 1;
+    CHECK(!secp521r1_ecdsa_signature_parse_compact(&signature, encoded));
+    --encoded[SECP521R1_SECKEY_BYTES - 1];
+    CHECK(secp521r1_ecdsa_signature_parse_compact(&signature, encoded));
+    CHECK(secp521r1_ecdsa_signature_serialize_compact(signature.data, &signature));
+    CHECK(secp521r1_ecdsa_signature_parse_compact(&signature, signature.data));
+
+    /* r=n-1, s=1, digest=1 and public point G give an infinity sum. */
+    key[sizeof(key) - 1] = 1;
+    digest[sizeof(digest) - 1] = 1;
+    CHECK(secp521r1_ec_pubkey_create(&public_key, key));
+    CHECK(!secp521r1_ecdsa_verify_sha512(&signature, digest, &public_key));
+    CHECK(!secp521r1_ecdsa_verify_sha512(&signature, digest, NULL));
+}
+
+static void check_random(void) {
+    uint8_t key[SECP521R1_SECKEY_BYTES] = {0}, digest[SECP521R1_SHA512_BYTES];
+    uint8_t compact[SECP521R1_COMPACT_SIGNATURE_BYTES];
+    secp521r1_ecdsa_signature sig;
+    secp521r1_pubkey public_key;
+    uint32_t state = UINT32_C(0x21ba0104);
+    unsigned i;
+
+    for (i = 1; i <= 12; ++i) {
+        test_random_bytes(digest, sizeof(digest), &state);
+        test_random_bytes(key + 1, sizeof(key) - 1, &state);
+        CHECK(secp521r1_ec_pubkey_create(&public_key, key));
+        CHECK(secp521r1_ecdsa_sign_sha512(&sig, digest, key));
+        CHECK(secp521r1_ecdsa_verify_sha512(&sig, digest, &public_key));
+        CHECK(secp521r1_ecdsa_signature_serialize_compact(compact, &sig));
+        openssl_verify(&public_key, digest, compact);
+    }
+}
+
+int main(void) {
+    EC_GROUP *group = EC_GROUP_new_by_curve_name(NID_secp521r1);
+    const BIGNUM *order;
+
+    CHECK(group != NULL);
+    order = EC_GROUP_get0_order(group);
+    CHECK(order != NULL);
+    check_vectors(order);
+    check_failures(order);
+    check_random();
+    EC_GROUP_free(group);
+    return EXIT_SUCCESS;
+}
