@@ -229,6 +229,10 @@ outputs and maximum-width redundant limbs. On the same paired workload
 with six 500-operation samples per run, wide raw medians fell from
 347–349 µs at `4a644e4` to 305–310 µs, and blinded medians from 421–423 µs
 to 364–372 µs. OpenSSL EVP measured 247–248 µs in the fused-operation runs.
+Inlining the wide column generation and reduction reduced raw medians
+from 303–322 µs to 272–273 µs, and blinded medians from 367–397 µs to
+328 µs, in two alternating runs per build with six 550-operation samples.
+OpenSSL EVP measured 245–247 µs in the runs with inlining.
 
 Memcheck covers table selection, point arithmetic and affine conversion
 with secret scalar and coordinate inputs. OpenSSL differential tests cover
@@ -655,6 +659,7 @@ positive controls exceeded the screening threshold. The wide-radix
 build at `80f0fcf` screened at 0.74 and 0.70 (seed 1147), and keeping the
 accumulator in Jacobian coordinates screened at 2.15 and 1.60 (seed 1253).
 The fused doubling operations screened at 1.62 and 0.70 (seed 1353).
+The subsequent inlining screened at 1.09 and 1.26 (seed 1453).
 
 [upstream]: https://github.com/bitcoin-core/secp256k1/tree/6e2c8bc4ecdc6e71dbe7a368f360d8d453ce435d
 [openssl-p521]: https://github.com/openssl/openssl/blob/openssl-3.0.13/crypto/ec/ecp_nistp521.c

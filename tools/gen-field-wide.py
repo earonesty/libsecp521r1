@@ -20,7 +20,7 @@ def columns(square):
 
 def emit(name, square):
     right = "" if square else ", const uint64_t y[WIDE_LIMBS]"
-    print(f"static void {name}(uint128 out[WIDE_LIMBS], const uint64_t x[WIDE_LIMBS]{right}) {{")
+    print(f"WIDE_INLINE void {name}(uint128 out[WIDE_LIMBS], const uint64_t x[WIDE_LIMBS]{right}) {{")
     for i, terms in enumerate(columns(square)):
         print(f"    out[{i}] = " + "\n        + ".join(terms) + ";")
     print("}")

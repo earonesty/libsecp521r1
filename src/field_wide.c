@@ -2,6 +2,14 @@
 
 __extension__ typedef unsigned __int128 uint128;
 
+/* Keep the generated columns and their reduction in the same instruction
+ * stream so the compiler can schedule products and carries together. */
+#if defined(__GNUC__) || defined(__clang__)
+#define WIDE_INLINE static inline __attribute__((__always_inline__))
+#else
+#define WIDE_INLINE static inline
+#endif
+
 enum { WIDE_LIMBS = FE_WIDE_LIMBS, WIDE_BITS = 58, WIDE_TOP_BITS = 57,
        PACK_SHIFT = 64 - WIDE_BITS };
 static const uint64_t mask_limb = FE_WIDE_MASK;
@@ -163,7 +171,7 @@ void fe_scale_pow2(fe *out, const fe *a, unsigned shift) {
     partial_carry(out, scaled);
 }
 
-static void reduce_wide(fe *out, const uint128 columns[WIDE_LIMBS]) {
+WIDE_INLINE void reduce_wide(fe *out, const uint128 columns[WIDE_LIMBS]) {
     uint64_t *value = out->limb;
     unsigned i;
     /* Plain products fit in 125 bits and fused products in 127.
