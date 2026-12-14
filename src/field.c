@@ -99,16 +99,23 @@ uint32_t fe_is_zero(const fe *a) {
     return fe_equal(a, &fe_zero);
 }
 
-void fe_mul_small(fe *out, const fe *a, const fe *b, unsigned factor) {
-    fe product, twice;
+void fe_mul3_sum_diff(fe *out, const fe *a, const fe *b) {
+    fe sum, difference, product, twice;
 
-    fe_mul(&product, a, b);
+    fe_add(&sum, a, b);
+    fe_sub(&difference, a, b);
+    fe_mul(&product, &sum, &difference);
     fe_scale_pow2(&twice, &product, 1);
-    if (factor == 2) {
-        *out = twice;
-    } else {
-        fe_add(out, &twice, &product);
-    }
+    fe_add(out, &product, &twice);
+}
+
+void fe_square_sum_sub_sum(fe *out, const fe *a, const fe *b, const fe *c, const fe *d) {
+    fe sum, subtract;
+
+    fe_add(&sum, a, b);
+    fe_add(&subtract, c, d);
+    fe_square(out, &sum);
+    fe_sub(out, out, &subtract);
 }
 
 void fe_square_sub_scaled(fe *out, const fe *a, const fe *b, unsigned shift) {
@@ -119,10 +126,11 @@ void fe_square_sub_scaled(fe *out, const fe *a, const fe *b, unsigned shift) {
     fe_sub(out, out, &scaled);
 }
 
-void fe_mul_sub_scaled(fe *out, const fe *a, const fe *b, const fe *c, unsigned shift) {
+void fe_mul_sub_square_8(fe *out, const fe *a, const fe *b, const fe *c) {
     fe scaled;
 
-    fe_scale_pow2(&scaled, c, shift);
+    fe_square(&scaled, c);
+    fe_scale_pow2(&scaled, &scaled, 3);
     fe_mul(out, a, b);
     fe_sub(out, out, &scaled);
 }

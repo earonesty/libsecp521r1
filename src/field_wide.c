@@ -174,10 +174,9 @@ void fe_scale_pow2(fe *out, const fe *a, unsigned shift) {
 WIDE_INLINE void reduce_wide(fe *out, const uint128 columns[WIDE_LIMBS]) {
     uint64_t *value = out->limb;
     unsigned i;
-    /* Plain products fit in 125 bits and fused products in 127.
-     * Split the columns into three radix-2^58 digits. The first
+    /* Split the columns into three radix-2^58 digits. The first
      * limb receives at most three low or middle digits and twice
-     * a high digit (< 2^11), so all outputs stay below 2^60. */
+     * a high digit (< 2^12), so all outputs stay below 2^60. */
     value[0] = ((uint64_t)columns[0] & mask_limb) +
         2 * (((uint64_t)(columns[8] >> WIDE_BITS) & mask_limb) + (uint64_t)(columns[7] >> (2 * WIDE_BITS)));
     value[1] = ((uint64_t)columns[1] & mask_limb) +
@@ -205,16 +204,21 @@ void fe_square(fe *out, const fe *a) {
     reduce_wide(out, columns);
 }
 
-void fe_mul_small(fe *out, const fe *a, const fe *b, unsigned factor) {
+void fe_mul3_sum_diff(fe *out, const fe *a, const fe *b) {
     uint128 columns[WIDE_LIMBS];
-    uint64_t scaled[WIDE_LIMBS];
+    uint64_t sum[WIDE_LIMBS], difference[WIDE_LIMBS];
     unsigned i;
 
-    /* Multiplying one operand by at most three keeps all columns below 2^127. */
-    for (i = 0; i < WIDE_LIMBS; ++i) {
-        scaled[i] = b->limb[i] * factor;
+    /* With B=2^58, the bias is 5(B^9-2)=10p. The digit bounds
+     * are 24B for 3(a+b) and 9B for the biased difference.
+     * Nine products of weight at most two fit in 128 bits. */
+    sum[0] = 3 * (a->limb[0] + b->limb[0]);
+    difference[0] = a->limb[0] + 5 * (mask_limb - 1) - b->limb[0];
+    for (i = 1; i < WIDE_LIMBS; ++i) {
+        sum[i] = 3 * (a->limb[i] + b->limb[i]);
+        difference[i] = a->limb[i] + 5 * mask_limb - b->limb[i];
     }
-    wide_mul_columns(columns, a->limb, scaled);
+    wide_mul_columns(columns, difference, sum);
     reduce_wide(out, columns);
 }
 
@@ -237,10 +241,39 @@ void fe_square_sub_scaled(fe *out, const fe *a, const fe *b, unsigned shift) {
     reduce_wide(out, columns);
 }
 
-void fe_mul_sub_scaled(fe *out, const fe *a, const fe *b, const fe *c, unsigned shift) {
+void fe_square_sum_sub_sum(fe *out, const fe *a, const fe *b, const fe *c, const fe *d) {
     uint128 columns[WIDE_LIMBS];
+    uint64_t sum[WIDE_LIMBS];
+    unsigned i;
 
-    wide_mul_columns(columns, a->limb, b->limb);
-    subtract_scaled(columns, c, shift);
+    /* Sum digits are below 2^61. The square columns fit in 127
+     * bits and the 128p bias covers each digit of c+d. */
+    for (i = 0; i < WIDE_LIMBS; ++i) {
+        sum[i] = a->limb[i] + b->limb[i];
+    }
+    wide_square_columns(columns, sum);
+    for (i = 0; i < WIDE_LIMBS - 1; ++i) {
+        columns[i] += ((uint128)mask_limb << 7) - (c->limb[i] + d->limb[i]);
+    }
+    columns[WIDE_LIMBS - 1] += ((uint128)mask_top << 7) -
+        (c->limb[WIDE_LIMBS - 1] + d->limb[WIDE_LIMBS - 1]);
     reduce_wide(out, columns);
+}
+
+void fe_mul_sub_square_8(fe *out, const fe *a, const fe *b, const fe *c) {
+    uint128 product[WIDE_LIMBS], square[WIDE_LIMBS];
+    const uint128 unit = (uint128)3 << 68;
+    const uint128 bias = unit * mask_limb;
+    unsigned i;
+
+    /* Add unit*(B^9-2), a multiple of p. Each bias digit is close
+     * to 3*2^126, larger than the square column scaled by eight
+     * (< 144*2^120). Adding the product column stays below 2^128. */
+    wide_mul_columns(product, a->limb, b->limb);
+    wide_square_columns(square, c->limb);
+    product[0] += (bias - unit) - (square[0] << 3);
+    for (i = 1; i < WIDE_LIMBS; ++i) {
+        product[i] += bias - (square[i] << 3);
+    }
+    reduce_wide(out, product);
 }

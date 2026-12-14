@@ -164,21 +164,17 @@ typedef struct {
 } jacobian_point;
 
 static void jacobian_double(jacobian_point *p) {
-    fe delta, gamma, beta, alpha, sum, difference;
+    fe delta, gamma, beta, alpha, difference;
 
-    /* The a=-3 Jacobian doubling formula dbl-2001-b, with a field
-     * multiply and scale for Z' = 2*Y*Z. */
+    /* The a=-3 Jacobian doubling formula dbl-2001-b. */
     fe_square(&delta, &p->z);
     fe_square(&gamma, &p->y);
     fe_mul(&beta, &p->x, &gamma);
-    fe_add(&sum, &p->x, &delta);
-    fe_sub(&difference, &p->x, &delta);
-    fe_mul_small(&alpha, &sum, &difference, 3);
-    fe_mul_small(&p->z, &p->z, &p->y, 2);
+    fe_mul3_sum_diff(&alpha, &p->x, &delta);
+    fe_square_sum_sub_sum(&p->z, &p->y, &p->z, &gamma, &delta);
     fe_square_sub_scaled(&p->x, &alpha, &beta, 3);
     fe_scaled_sub(&difference, &beta, 2, &p->x);
-    fe_square(&gamma, &gamma);
-    fe_mul_sub_scaled(&p->y, &alpha, &difference, &gamma, 3);
+    fe_mul_sub_square_8(&p->y, &alpha, &difference, &gamma);
 }
 
 static void jacobian_from_point(jacobian_point *q, fe *z_squared, const point *p) {
@@ -278,10 +274,8 @@ static void jacobian_add_term(jacobian_point *out, const jacobian_point *a, cons
     fe_square(&hh, &h);
     fe_mul(&hhh, &h, &hh);
     fe_mul(&v, &u1, &hh);
-    fe_square(&sum.x, &r);
+    fe_square_sub_scaled(&sum.x, &r, &v, 1);
     fe_sub(&sum.x, &sum.x, &hhh);
-    fe_scale_pow2(&sum.y, &v, 1);
-    fe_sub(&sum.x, &sum.x, &sum.y);
     fe_sub(&sum.y, &v, &sum.x);
     fe_mul(&sum.y, &r, &sum.y);
     fe_mul(&s1, &s1, &hhh);

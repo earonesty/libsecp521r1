@@ -59,11 +59,12 @@ void fe_sub(fe *out, const fe *a, const fe *b);
 void fe_scale_pow2(fe *out, const fe *a, unsigned shift);
 void fe_mul(fe *out, const fe *a, const fe *b);
 void fe_square(fe *out, const fe *a);
-/* Fused operations for the doubling formulas. The output may alias an
- * input. The public factor is two or three, and public shifts are in [1, 3]. */
-void fe_mul_small(fe *out, const fe *a, const fe *b, unsigned factor);
+/* Fused operations for the Jacobian formulas. The output may alias an
+ * input, and public shifts are in [1, 3]. */
+void fe_mul3_sum_diff(fe *out, const fe *a, const fe *b);
+void fe_square_sum_sub_sum(fe *out, const fe *a, const fe *b, const fe *c, const fe *d);
 void fe_square_sub_scaled(fe *out, const fe *a, const fe *b, unsigned shift);
-void fe_mul_sub_scaled(fe *out, const fe *a, const fe *b, const fe *c, unsigned shift);
+void fe_mul_sub_square_8(fe *out, const fe *a, const fe *b, const fe *c);
 void fe_scaled_sub(fe *out, const fe *a, unsigned shift, const fe *b);
 void fe_negate(fe *out, const fe *a);
 

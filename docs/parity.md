@@ -234,6 +234,17 @@ from 303–322 µs to 272–273 µs, and blinded medians from 367–397 µs to
 328 µs, in two alternating runs per build with six 550-operation samples.
 OpenSSL EVP measured 245–247 µs in the runs with inlining.
 
+The next doubling refinement keeps the sums that form `3(X+δ)(X−δ)`
+in product-column form. It computes `Z' = (Y+Z)² − γ − δ` and subtracts
+`8γ²` directly from the wide `Y'` product. Both optimizations use the
+Jacobian formula and carry techniques in OpenSSL. The wide tests include
+maximum-width redundant limbs to exercise the larger intermediate bounds.
+In two runs per build with six 450-operation samples, raw ECDH dropped from
+269–270 µs at `cad9642` to 251–255 µs. Blinded medians fell from 330–333 µs
+to 304–305 µs. OpenSSL EVP measured 245–249 µs, leaving a raw ECDH gap of
+about 2.3% in those paired runs. Another series on the same host returned
+higher latencies for both libraries and a 2.8–3.9% raw ECDH gap.
+
 Memcheck covers table selection, point arithmetic and affine conversion
 with secret scalar and coordinate inputs. OpenSSL differential tests cover
 unblinded and maximally blinded scalar inputs, including in-place output.
@@ -660,6 +671,7 @@ build at `80f0fcf` screened at 0.74 and 0.70 (seed 1147), and keeping the
 accumulator in Jacobian coordinates screened at 2.15 and 1.60 (seed 1253).
 The fused doubling operations screened at 1.62 and 0.70 (seed 1353).
 The subsequent inlining screened at 1.09 and 1.26 (seed 1453).
+The refined doubling path screened at 1.31 and 0.54 (seed 1553).
 
 [upstream]: https://github.com/bitcoin-core/secp256k1/tree/6e2c8bc4ecdc6e71dbe7a368f360d8d453ce435d
 [openssl-p521]: https://github.com/openssl/openssl/blob/openssl-3.0.13/crypto/ec/ecp_nistp521.c

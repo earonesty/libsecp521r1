@@ -55,14 +55,24 @@ static void check_fused(const fe *a, const fe *b, const BIGNUM *x, const BIGNUM 
     scaled = BN_CTX_get(ctx);
     want = BN_CTX_get(ctx);
     CHECK(want != NULL);
-    CHECK(BN_mod_mul(scaled, x, y, prime, ctx));
-    CHECK(BN_mod_add(want, scaled, scaled, prime, ctx));
-    result = *b;
-    fe_mul_small(&result, a, &result, 2);
-    check_encoded(&result, want);
-    CHECK(BN_mod_add(want, want, scaled, prime, ctx));
+    CHECK(BN_mod_add(scaled, x, y, prime, ctx));
+    CHECK(BN_mod_sub(want, x, y, prime, ctx));
+    CHECK(BN_mod_mul(want, want, scaled, prime, ctx));
+    CHECK(BN_mul_word(want, 3) && BN_nnmod(want, want, prime, ctx));
     result = *a;
-    fe_mul_small(&result, &result, b, 3);
+    fe_mul3_sum_diff(&result, &result, b);
+    check_encoded(&result, want);
+    CHECK(BN_mod_sqr(want, scaled, prime, ctx));
+    CHECK(BN_mod_sub(want, want, scaled, prime, ctx));
+    result = *b;
+    fe_square_sum_sub_sum(&result, a, &result, a, &result);
+    check_encoded(&result, want);
+    CHECK(BN_mod_sqr(scaled, y, prime, ctx));
+    CHECK(BN_mod_lshift(scaled, scaled, 3, prime, ctx));
+    CHECK(BN_mod_mul(want, x, y, prime, ctx));
+    CHECK(BN_mod_sub(want, want, scaled, prime, ctx));
+    result = *b;
+    fe_mul_sub_square_8(&result, a, &result, &result);
     check_encoded(&result, want);
 
     for (shift = 1; shift <= 3; ++shift) {
@@ -71,11 +81,6 @@ static void check_fused(const fe *a, const fe *b, const BIGNUM *x, const BIGNUM 
         CHECK(BN_mod_sub(want, want, scaled, prime, ctx));
         result = *b;
         fe_square_sub_scaled(&result, a, &result, shift);
-        check_encoded(&result, want);
-        CHECK(BN_mod_mul(want, x, y, prime, ctx));
-        CHECK(BN_mod_sub(want, want, scaled, prime, ctx));
-        result = *a;
-        fe_mul_sub_scaled(&result, &result, b, b, shift);
         check_encoded(&result, want);
         CHECK(BN_mod_sub(want, scaled, x, prime, ctx));
         result = *a;
@@ -223,6 +228,7 @@ static void check_wide_bounds(const BIGNUM *prime, BN_CTX *ctx) {
     fe_scale_pow2(&result, &a, 3);
     check_encoded(&result, want);
     check_fused(&a, &b, x, y, prime, ctx);
+    check_fused(&a, &a, x, x, prime, ctx);
     BN_CTX_end(ctx);
 }
 #endif
