@@ -231,10 +231,14 @@ static void jacobian_cache(jacobian_cached *cache, const point *p) {
     fe_mul(&cache->z_cubed, &cache->z_squared, &cache->p.z);
 }
 
-static void jacobian_fill(jacobian_term *term, const point *p) {
-    jacobian_cache(&term->base, p);
+static void jacobian_term_double(jacobian_term *term) {
     term->twice = term->base.p;
     jacobian_double(&term->twice);
+}
+
+static void jacobian_fill(jacobian_term *term, const point *p) {
+    jacobian_cache(&term->base, p);
+    jacobian_term_double(term);
 }
 
 static void jacobian_sign(jacobian_term *term, uint32_t negate) {
@@ -322,6 +326,31 @@ static void jacobian_add_term(jacobian_point *out, const jacobian_point *a, cons
     jacobian_select(out, &sum, &b->base.p, a_infinity);
 }
 
+static void jacobian_cache_coordinates(jacobian_cached *cache) {
+    fe_square(&cache->z_squared, &cache->p.z);
+    fe_mul(&cache->z_cubed, &cache->z_squared, &cache->p.z);
+}
+
+static void jacobian_odd_multiples(jacobian_term table[SECRET_POINT_ENTRIES], const point *p) {
+    jacobian_term step;
+    unsigned i;
+
+    /* Keep the odd multiples in the same coordinates the window loop uses.
+     * Each new entry adds 2P, whose cached powers and double are shared. */
+    jacobian_fill(&table[0], p);
+    step.base.p = table[0].twice;
+    jacobian_cache_coordinates(&step.base);
+    jacobian_term_double(&step);
+    for (i = 1; i < SECRET_POINT_ENTRIES; ++i) {
+        jacobian_term *term = &table[i];
+
+        jacobian_add_term(&term->base.p, &table[i - 1].base.p, &step);
+        jacobian_cache_coordinates(&term->base);
+        jacobian_term_double(term);
+    }
+    secure_clear(&step, sizeof(step));
+}
+
 static uint32_t secret_point_window(const uint8_t *encoded, unsigned length, unsigned bit) {
     const unsigned byte = length - 1 - bit / 8;
     const unsigned shift = bit % 8;
@@ -339,15 +368,10 @@ static void point_mul_encoded(point *out, const point *p, const uint8_t *encoded
     const unsigned windows = (bits + SECRET_POINT_WIDTH - 1) / SECRET_POINT_WIDTH;
     jacobian_term table[SECRET_POINT_ENTRIES], selected;
     jacobian_point acc = {{{1}}, {{1}}, {{0}}};
-    point term = *p, twice, correction, homogeneous;
-    unsigned i, row;
+    point correction, homogeneous;
+    unsigned row;
 
-    jacobian_fill(&table[0], p);
-    point_double(&twice, p);
-    for (i = 1; i < SECRET_POINT_ENTRIES; ++i) {
-        point_add(&term, &term, &twice);
-        jacobian_fill(&table[i], &term);
-    }
+    jacobian_odd_multiples(table, p);
     /* For B bits rounded to whole windows, split floor(k/2)+2^(B-1)
      * into digits d. The signed digits 2d-31 reconstruct k if it is
      * odd and k+1 otherwise. Insert the high bit and subtract P for
@@ -374,8 +398,6 @@ static void point_mul_encoded(point *out, const point *p, const uint8_t *encoded
     point_add(out, &homogeneous, &correction);
     secure_clear(&acc, sizeof(acc));
     secure_clear(&selected, sizeof(selected));
-    secure_clear(&term, sizeof(term));
-    secure_clear(&twice, sizeof(twice));
     secure_clear(&correction, sizeof(correction));
     secure_clear(&homogeneous, sizeof(homogeneous));
     secure_clear(table, sizeof(table));

@@ -229,6 +229,15 @@ points, and a mask selects `(1:1:0)` for infinity. The accumulator returns
 through `(X:Y:Z) -> (XZ:Y:Z³)` for the final homogeneous parity correction.
 The exhaustive suite exercises both signs of every pair at four projective
 scales, as well as a full window at every point and scale.
+
+The odd-multiple table walks `P, 3P, …, 31P` in Jacobian coordinates,
+reusing the cached powers and double of `2P` at each step. This keeps
+precomputation in the same coordinates as the window loop, as in
+[libsecp256k1's odd-multiple table][upstream-odd-table]. P-521 uses its
+original curve for the walk so the same `a = -3` doubling formula applies
+throughout. The order-seven exhaustive test checks every entry and its
+cached double for every base and scale, including entries at infinity.
+
 OpenSSL's signed-window comments identify an equal-point case near the
 group order. Here the blinded path reaches an equal-point addition with
 scalars 45 and 46 and a blinding multiplier of one. Both signed sums are
@@ -584,6 +593,14 @@ On the same host and core, two alternating runs per build of six
 from 266.4–273.6 µs to 263.0–264.4 µs. OpenSSL EVP measured
 244.2–244.7 µs in the runs with the new wipe.
 
+Keeping the odd-multiple table in Jacobian coordinates reduced the best
+of the two run medians from 218.4 to 216.3 µs raw and from 263.4 to
+258.6 µs blinded at `f718964` and with the new precomputation,
+respectively. These runs used the same host and core and six samples of
+700 operations per run. The full run-median ranges overlapped
+(218.4–220.3 to 216.3–220.7 µs raw and 263.4–265.1 to 258.6–264.4 µs
+blinded). OpenSSL EVP measured 250.5–254.7 µs in the new runs.
+
 The paired ECDH benchmark on the Ryzen 9 8945HS with GCC 13.3.0 Release
 measured wide raw ECDH medians of 1,255–1,271 µs at `528291e` and
 978–986 µs after generating the columns and shortening the carry fold at
@@ -827,6 +844,7 @@ Direct wide zero testing screened at 1.45 unblinded and 1.34 blinded
 for ECDH on CPU 2 (seed 2153, 20,000 samples each).
 
 [upstream]: https://github.com/bitcoin-core/secp256k1/tree/6e2c8bc4ecdc6e71dbe7a368f360d8d453ce435d
+[upstream-odd-table]: https://github.com/bitcoin-core/secp256k1/blob/6e2c8bc4ecdc6e71dbe7a368f360d8d453ce435d/src/ecmult_impl.h#L73-L110
 [modinv64]: https://github.com/bitcoin-core/secp256k1/blob/6e2c8bc4ecdc6e71dbe7a368f360d8d453ce435d/src/modinv64_impl.h
 [modinv32]: https://github.com/bitcoin-core/secp256k1/blob/6e2c8bc4ecdc6e71dbe7a368f360d8d453ce435d/src/modinv32_impl.h
 [safegcd]: https://troll.iis.sinica.edu.tw/by-publ/recent/safegcd.pdf#page=27

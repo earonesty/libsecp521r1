@@ -96,7 +96,9 @@ static void check_addition(const point subgroup[EXHAUSTIVE_ORDER]) {
             const point *left = &scaled[i][l];
             point result = *left;
             jacobian_point jacobian;
+            jacobian_term odd[SECRET_POINT_ENTRIES];
             fe z_squared;
+            unsigned entry;
 
             point_double(&result, &result);
             check_point(&result, &subgroup[(2 * i) % EXHAUSTIVE_ORDER]);
@@ -106,6 +108,15 @@ static void check_addition(const point subgroup[EXHAUSTIVE_ORDER]) {
             check_point(&result, &subgroup[(i << SECRET_POINT_WIDTH) % EXHAUSTIVE_ORDER]);
             point_negate(&result, left);
             check_point(&result, &subgroup[(EXHAUSTIVE_ORDER - i) % EXHAUSTIVE_ORDER]);
+            jacobian_odd_multiples(odd, left);
+            for (entry = 0; entry < SECRET_POINT_ENTRIES; ++entry) {
+                const unsigned multiple = (2 * entry + 1) * i;
+
+                jacobian_to_point(&result, &odd[entry].base.p);
+                check_point(&result, &subgroup[multiple % EXHAUSTIVE_ORDER]);
+                jacobian_to_point(&result, &odd[entry].twice);
+                check_point(&result, &subgroup[(2 * multiple) % EXHAUSTIVE_ORDER]);
+            }
             for (j = 0; j < EXHAUSTIVE_ORDER; ++j) {
                 const point *expected = &subgroup[(i + j) % EXHAUSTIVE_ORDER];
 
