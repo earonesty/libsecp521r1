@@ -1042,10 +1042,13 @@ The retry test drives the public nonce callback through the linked
 library. It also checks aborts, exhausting the attempt limit, the reduced
 callback message, and output clearing for invalid private keys. Memcheck
 marks rejected and accepted nonce candidates and private keys secret.
+
+## Production coverage
+
 The GCC coverage gate requires both outcomes of every instrumented branch
 and execution of every instrumented line in the production objects. The
 check also fails when counter files are missing. CI applies it to both
-field backends.
+C-only field backends and to the wide build with assembly enabled.
 
 ```sh
 CFLAGS=--coverage cmake -S . -B build-coverage -DCMAKE_BUILD_TYPE=Debug \
@@ -1059,6 +1062,15 @@ Use a fresh build directory for each run when comparing coverage, since
 GCC accumulates counters across test runs. On GCC 13.3.0 the wide build
 exercised 1,885 instrumented lines and 641 branch outcomes, and the
 portable build exercised 1,933 lines and 601 branch outcomes.
+
+The assembly-enabled build accumulates coverage from the ordinary
+CTest suite and additional group tests under QEMU user-mode
+emulation. The CPU profiles expose both BMI2 and ADX, omit each
+feature independently, and omit CPUID leaf 7 entirely. These runs
+exercise the accelerated path and the C point fallback in one binary.
+The gate counted 2,007 instrumented C lines and 677 branch outcomes
+with GCC 13.3.0. The assembly routines are checked by differential
+tests and Memcheck. GCC coverage measures their C callers.
 
 ## Context blinding
 

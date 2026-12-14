@@ -45,6 +45,15 @@ jobs:
             cflags: -Werror --coverage
             coverage: true
             asm: 'OFF'
+          - check: gcc-native-coverage
+            name: Linux x86-64 assembly coverage
+            backend: wide
+            cc: gcc
+            config: Debug
+            cflags: -Werror --coverage
+            coverage: true
+            asm: 'ON'
+            emulate_x86_64: true
           - check: linux-arm64
             name: Linux ARM64 GCC
             runner: ubuntu-24.04-arm
@@ -84,10 +93,14 @@ jobs:
         if: runner.os == 'Linux'
         env:
           CTIME: ${{ matrix.ctime || 'OFF' }}
+          EMULATE_X86_64: ${{ matrix.emulate_x86_64 && 'ON' || 'OFF' }}
         run: |
           required=(libssl-dev pkg-config)
           if [ "$CTIME" = ON ]; then
             required+=(valgrind)
+          fi
+          if [ "$EMULATE_X86_64" = ON ]; then
+            required+=(qemu-user)
           fi
           packages=()
           for package in "${required[@]}"; do
@@ -144,7 +157,7 @@ jobs:
       - run: cmake --build build --config ${{ matrix.config }} --parallel
       - run: ctest --test-dir build -C ${{ matrix.config }} --parallel 2 --output-on-failure
       - name: Verify generated arithmetic sources
-        if: matrix.coverage && matrix.backend == 'wide'
+        if: matrix.check == 'gcc-coverage' && matrix.backend == 'wide'
         run: |
           python3 tools/gen-generator-table.py > build/precomputed_generator.inc
           cmp src/precomputed_generator.inc build/precomputed_generator.inc
@@ -182,6 +195,13 @@ jobs:
           cmake -S tests/install -B build-consumer -DCMAKE_PREFIX_PATH="$prefix" -DTEST_PKG_CONFIG="$pkg_config" -DTEST_CXX=ON
           cmake --build build-consumer --config ${{ matrix.config }} --parallel
           ctest --test-dir build-consumer -C ${{ matrix.config }} --output-on-failure
+      - name: Exercise x86-64 CPU dispatch
+        if: matrix.emulate_x86_64
+        run: |
+          for cpu in max max,-adx max,-bmi2 max,level=6,-adx,-bmi2; do
+            printf 'Testing QEMU CPU %s\n' "$cpu"
+            qemu-x86_64 -cpu "$cpu" build/test_group
+          done
       - name: Check production line and branch coverage
         if: matrix.coverage
         run: |
