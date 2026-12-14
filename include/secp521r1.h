@@ -157,6 +157,29 @@ SECP521R1_EXPORT int secp521r1_ecdh_raw_with_context(const secp521r1_context *co
                                                    const secp521r1_pubkey *peer,
                                                    const uint8_t seckey[SECP521R1_SECKEY_BYTES]);
 
+/* A protocol-specific derivation receives two 66-byte big-endian secret
+ * coordinates. Treat them as secret and use constant-time code. The
+ * coordinates are valid only during the call. Write all out_len bytes
+ * and return 1 on success, or return 0 on failure. Use data for any
+ * protocol inputs. Write derived material only to the supplied buffer.
+ * The callback may receive a substitute point for an invalid secret key. */
+typedef int (*secp521r1_ecdh_derive_function)(uint8_t *out, size_t out_len,
+                                              const uint8_t x[SECP521R1_ECDH_BYTES],
+                                              const uint8_t y[SECP521R1_ECDH_BYTES], void *data);
+
+/* Apply derive to the shared point. The callback and nonempty output
+ * buffer are required. Pass NULL for data if the callback needs none.
+ * Returns 1 only when the exchange and callback both succeed. Failure
+ * clears the supplied output. Output may alias the secret key buffer.
+ * Keep callback data separate from the output buffer. */
+SECP521R1_EXPORT int secp521r1_ecdh_derive(uint8_t *out, size_t out_len, const secp521r1_pubkey *peer,
+                                         const uint8_t seckey[SECP521R1_SECKEY_BYTES],
+                                         secp521r1_ecdh_derive_function derive, void *data);
+SECP521R1_EXPORT int secp521r1_ecdh_derive_with_context(const secp521r1_context *context,
+                                                      uint8_t *out, size_t out_len, const secp521r1_pubkey *peer,
+                                                      const uint8_t seckey[SECP521R1_SECKEY_BYTES],
+                                                      secp521r1_ecdh_derive_function derive, void *data);
+
 /* Compact ECDSA encoding is r || s, each a 66-byte big-endian integer in
  * [1, n-1]. Parsing accepts either S representative. Both functions clear
  * their writable output on failure. */

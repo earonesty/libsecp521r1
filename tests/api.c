@@ -196,12 +196,82 @@ static void check_encoding_and_agreement(const EC_GROUP *group) {
     CHECK(all_zero(left, sizeof(left)));
 }
 
+static int capture_coordinates(uint8_t *out, size_t out_len, const uint8_t *x,
+                               const uint8_t *y, void *data) {
+    unsigned *calls = data;
+
+    CHECK(out_len == 2 * SECP521R1_ECDH_BYTES);
+    ++*calls;
+    memcpy(out, x, SECP521R1_ECDH_BYTES);
+    memcpy(out + SECP521R1_ECDH_BYTES, y, SECP521R1_ECDH_BYTES);
+    return 1;
+}
+
+static int reject_coordinates(uint8_t *out, size_t out_len, const uint8_t *x,
+                               const uint8_t *y, void *data) {
+    const int *status = data;
+
+    memset(out, x[0] ^ y[0] ^ 0xff, out_len / 2);
+    return *status;
+}
+
+static void check_ecdh_derivation(const EC_GROUP *group) {
+    uint8_t a[SECP521R1_SECKEY_BYTES] = {0}, b[SECP521R1_SECKEY_BYTES] = {0};
+    uint8_t output[2 * SECP521R1_ECDH_BYTES], expected[SECP521R1_UNCOMPRESSED_BYTES];
+    secp521r1_pubkey p, q, invalid = {{0}};
+    EC_POINT *shared = EC_POINT_new(group);
+    BIGNUM *product = BN_new();
+    unsigned calls = 0;
+    int status;
+
+    a[sizeof(a) - 1] = 2;
+    b[sizeof(b) - 1] = 5;
+    CHECK(secp521r1_ec_pubkey_create(&p, a) && secp521r1_ec_pubkey_create(&q, b));
+    CHECK(shared != NULL && product != NULL && BN_set_word(product, 10));
+    CHECK(EC_POINT_mul(group, shared, product, NULL, NULL, NULL));
+    CHECK(EC_POINT_point2oct(group, shared, POINT_CONVERSION_UNCOMPRESSED,
+                             expected, sizeof(expected), NULL) == sizeof(expected));
+    CHECK(secp521r1_ecdh_derive(output, sizeof(output), &q, a, capture_coordinates, &calls));
+    CHECK(memcmp(output, expected + 1, sizeof(output)) == 0);
+
+    /* The output can replace the input scalar after it has been consumed. */
+    memcpy(output, b, sizeof(b));
+    CHECK(secp521r1_ecdh_derive(output, sizeof(output), &p, output, capture_coordinates, &calls));
+    CHECK(memcmp(output, expected + 1, sizeof(output)) == 0 && calls == 2);
+
+    CHECK(!secp521r1_ecdh_derive(NULL, sizeof(output), &q, a, capture_coordinates, &calls));
+    CHECK(!secp521r1_ecdh_derive(output, 0, &q, a, capture_coordinates, &calls));
+    CHECK(memcmp(output, expected + 1, sizeof(output)) == 0);
+    CHECK(!secp521r1_ecdh_derive(output, sizeof(output), &q, a, NULL, NULL));
+    CHECK(all_zero(output, sizeof(output)));
+    CHECK(!secp521r1_ecdh_derive(output, sizeof(output), &invalid, a, capture_coordinates, &calls));
+    CHECK(!secp521r1_ecdh_derive(output, sizeof(output), &q, NULL, capture_coordinates, &calls));
+    CHECK(calls == 2);
+
+    memset(b, 0, sizeof(b));
+    CHECK(!secp521r1_ecdh_derive(output, sizeof(output), &q, b, capture_coordinates, &calls));
+    CHECK(all_zero(output, sizeof(output)) && calls == 3);
+    memset(b, 0xff, sizeof(b));
+    CHECK(!secp521r1_ecdh_derive(output, sizeof(output), &q, b, capture_coordinates, &calls));
+    CHECK(all_zero(output, sizeof(output)) && calls == 4);
+
+    for (status = 0; status <= 2; status += 2) {
+        memset(output, 0xff, sizeof(output));
+        CHECK(!secp521r1_ecdh_derive(output, 17, &q, a, reject_coordinates, &status));
+        CHECK(all_zero(output, 17) && output[17] == 0xff);
+    }
+
+    BN_free(product);
+    EC_POINT_free(shared);
+}
+
 int main(void) {
     EC_GROUP *group = EC_GROUP_new_by_curve_name(NID_secp521r1);
 
     CHECK(group != NULL);
     check_keys(group);
     check_encoding_and_agreement(group);
+    check_ecdh_derivation(group);
     EC_GROUP_free(group);
     return EXIT_SUCCESS;
 }

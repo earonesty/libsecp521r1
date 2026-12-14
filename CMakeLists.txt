@@ -179,7 +179,7 @@ if(BUILD_TESTING)
     endif()
 
     if(SECP521R1_TIMING_TESTS)
-        foreach(operation IN ITEMS keygen sign ecdh keypair-tweak)
+        foreach(operation IN ITEMS keygen sign ecdh ecdh-derive keypair-tweak)
             foreach(mode IN ITEMS blinded unblinded)
                 add_test(NAME secp521r1.timing_${operation}_${mode}
                     COMMAND timing_samples ${operation} ${mode} 64 521)

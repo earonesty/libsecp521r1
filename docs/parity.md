@@ -426,14 +426,31 @@ with explicit SEC 1 encoding for storage or exchange. Tweak failures and
 point-at-infinity results clear the output. The installed shared library
 exports the functions declared in the public header.
 
-The libsecp256k1 ECDH module passes the shared point to a hash callback and
-defaults to SHA-256 over the encoded compressed point. The initial P-521
-entry point, `secp521r1_ecdh_raw`, exposes the fixed-width x coordinate
-specified in SEC 1 section 3.3.1 for use in the caller's authenticated protocol
-and KDF. The test suite runs all 661 pinned [Wycheproof EC-point ECDH cases][wycheproof]
-through public parsing and ECDH entry points. OpenSSL tests also exercise
-key creation, tweaks, combination and SEC 1 serialization. Memcheck taints
-private keys before public key creation, ECDH and private key tweaks.
+The [pinned libsecp256k1 ECDH module][upstream-ecdh] passes both shared
+point coordinates to a hash callback and defaults to SHA-256 over the
+compressed point. This library's `secp521r1_ecdh_derive` and
+`secp521r1_ecdh_derive_with_context` pass both 66-byte coordinates to the
+caller's protocol-specific derivation callback. The output length is
+explicit, and failure clears the supplied output buffer.
+
+`secp521r1_ecdh_raw` exposes the fixed-width x coordinate for protocols
+that supply their own KDF outside the library. That coordinate is the
+primitive output defined in SEC 1 section 3.3.1 and
+[NIST SP 800-56A Rev. 3][key-agreement] section 5.7.1.2. The library
+requires an explicit callback for the derivation entry points.
+
+Both paths share public-key validation and secret multiplication. Like
+upstream, they substitute scalar one for an invalid scalar and mask the
+result before returning failure. A derivation callback must handle
+secret coordinates in constant time and write only to the supplied
+buffer. Use its output only after the enclosing ECDH operation succeeds.
+
+The test suite runs all 661 pinned [Wycheproof EC-point ECDH cases][wycheproof]
+through public parsing and raw ECDH. OpenSSL independently supplies both
+coordinates for the derivation tests. The API suite also exercises
+in-place output, invalid keys and peers, and a callback that writes only
+part of its output before failing. Memcheck covers raw and callback
+ECDH with secret keys, including the randomized-context path.
 
 ## ECDSA
 
@@ -857,8 +874,8 @@ python3 tools/check-coverage.py build-coverage
 
 Use a fresh build directory for each run when comparing coverage, since
 GCC accumulates counters across test runs. On GCC 13.3.0 the wide build
-exercised 1,771 instrumented lines and 541 branch outcomes, and the
-portable build exercised 1,796 lines and 525 branch outcomes.
+exercised 1,795 instrumented lines and 553 branch outcomes, and the
+portable build exercised 1,820 lines and 537 branch outcomes.
 
 ## Context blinding
 
@@ -907,7 +924,7 @@ The collector shuffles balanced classes, a fixed valid secret scalar and
 independently generated synthetic scalars. It discards 64 warm-up
 measurements. Keypair setup, key generation for the input classes,
 validation, and trace I/O occur outside the timed interval. The collector
-supports `keygen`, `sign`, `ecdh`, and `keypair-tweak`, with an unblinded
+supports `keygen`, `sign`, `ecdh`, `ecdh-derive`, and `keypair-tweak` with an unblinded
 or a consistently seeded blinded context. The raw trace records the
 backend, compiler, build configuration, seed, clock, and tick frequency.
 
@@ -971,6 +988,7 @@ Direct wide zero testing screened at 1.45 unblinded and 1.34 blinded
 for ECDH on CPU 2 (seed 2153, 20,000 samples each).
 
 [upstream]: https://github.com/bitcoin-core/secp256k1/tree/6e2c8bc4ecdc6e71dbe7a368f360d8d453ce435d
+[upstream-ecdh]: https://github.com/bitcoin-core/secp256k1/blob/6e2c8bc4ecdc6e71dbe7a368f360d8d453ce435d/include/secp256k1_ecdh.h
 [upstream-odd-table]: https://github.com/bitcoin-core/secp256k1/blob/6e2c8bc4ecdc6e71dbe7a368f360d8d453ce435d/src/ecmult_impl.h#L73-L110
 [openssl-35]: https://github.com/openssl/openssl/releases/tag/openssl-3.5.10
 [modinv64]: https://github.com/bitcoin-core/secp256k1/blob/6e2c8bc4ecdc6e71dbe7a368f360d8d453ce435d/src/modinv64_impl.h
@@ -991,6 +1009,7 @@ for ECDH on CPU 2 (seed 2153, 20,000 samples each).
 [hac]: https://cacr.uwaterloo.ca/hac/about/chap14.pdf
 [rcb]: https://www.microsoft.com/en-us/research/wp-content/uploads/2016/06/complete-2.pdf
 [sec1]: https://www.secg.org/sec1-v2.pdf
+[key-agreement]: https://csrc.nist.gov/pubs/sp/800/56/a/r3/final
 [wycheproof]: ../tests/vectors/README.md
 [rfc6979]: https://www.rfc-editor.org/rfc/rfc6979.html#appendix-A.2.7
 [rfc4231]: https://www.rfc-editor.org/rfc/rfc4231.html#section-4.2

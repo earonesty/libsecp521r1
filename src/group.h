@@ -32,7 +32,8 @@ void point_rescale(point *out, const point *p, const fe *scale);
 void point_mul_double_var(point *out, const scalar *g, const point *p, const scalar *k);
 uint32_t point_is_infinity(const point *p);
 
-/* Produce affine coordinates, or clear both outputs for infinity.
+/* Produce affine coordinates, or clear the supplied outputs for infinity.
+ * The y coordinate is optional.
  * Returns 1 for a finite point and 0 for infinity. */
 uint32_t point_to_affine(fe *x, fe *y, const point *p);
 

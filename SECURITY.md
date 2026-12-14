@@ -12,7 +12,7 @@ handling and platform-specific timing.
 
 ## Secret inputs and outputs
 
-Key creation, signing, raw ECDH, keypair operations, and secret-key tweaks
+Key creation, signing, ECDH, keypair operations, and secret-key tweaks
 treat private scalars as secret. Signing also treats nonce candidates as
 secret. Its exceptional retry decision is released as documented in the
 [signing notes](docs/parity.md#ecdsa). Public verification and recovery,
@@ -24,7 +24,9 @@ the application and use the context-aware entry points. Context
 randomization and destruction require exclusive access. The application
 owns its input key buffers, extracted secrets, and any copies of keypairs.
 Call `secp521r1_keypair_clear` on each keypair copy after use. Pass raw ECDH
-output through the authenticated protocol's key derivation.
+output through the authenticated protocol's key derivation. Derivation
+callbacks must treat both coordinates as secret. Keep callback work
+constant-time and use its output only after ECDH reports success.
 
 ## Scope of current tests
 

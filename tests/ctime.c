@@ -2,6 +2,7 @@
 #include "group.h"
 #include "scalar.h"
 #include "secp521r1.h"
+#include "testutil.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -132,6 +133,7 @@ static int check_api(uint8_t key_byte) {
     (void)secp521r1_ec_seckey_verify(key);
     (void)secp521r1_ec_pubkey_create(&generated, key);
     (void)secp521r1_ecdh_raw(secret, &peer, key);
+    (void)secp521r1_ecdh_derive(secret, sizeof(secret), &peer, key, test_ecdh_fold, NULL);
     (void)secp521r1_ecdsa_sign_sha512(&signature, digest, key);
     (void)secp521r1_ecdsa_sign_recoverable_sha512(&signature, &recovery_id, digest, key);
     (void)secp521r1_keypair_create(&keypair, key);
@@ -166,6 +168,8 @@ static int check_context(void) {
     if (ok) {
         (void)secp521r1_ec_pubkey_create_with_context(context, &generated, key);
         (void)secp521r1_ecdh_raw_with_context(context, secret, &peer, key);
+        (void)secp521r1_ecdh_derive_with_context(context, secret, sizeof(secret), &peer, key,
+                                                 test_ecdh_fold, NULL);
         (void)secp521r1_ecdsa_sign_sha512_with_context(context, &signature, digest, key);
         (void)secp521r1_ecdsa_sign_recoverable_sha512_with_context(context, &signature, &recovery_id, digest, key);
         (void)secp521r1_keypair_create_with_context(context, &keypair, key);

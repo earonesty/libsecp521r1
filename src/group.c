@@ -142,7 +142,9 @@ uint32_t point_to_affine(fe *x, fe *y, const point *p) {
 
     fe_inverse(&inverse, &p->z);
     fe_mul(x, &p->x, &inverse);
-    fe_mul(y, &p->y, &inverse);
+    if (y != NULL) {
+        fe_mul(y, &p->y, &inverse);
+    }
     secure_clear(&inverse, sizeof(inverse));
     return finite;
 }

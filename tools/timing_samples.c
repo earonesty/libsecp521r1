@@ -33,7 +33,7 @@ typedef struct {
     union {
         secp521r1_pubkey pubkey;
         secp521r1_ecdsa_signature signature;
-        uint8_t shared[SECP521R1_ECDH_BYTES];
+        uint8_t shared[2 * SECP521R1_ECDH_BYTES];
         secp521r1_keypair keypair;
     } output;
 } fixture;
@@ -118,6 +118,21 @@ static int ecdh(fixture *f, unsigned category) {
     return secp521r1_ecdh_raw_with_context(f->context, f->output.shared, &f->peer, f->secret);
 }
 
+static int capture_point(uint8_t *out, size_t out_len, const uint8_t *x,
+                         const uint8_t *y, void *data) {
+    (void)out_len;
+    (void)data;
+    memcpy(out, x, SECP521R1_ECDH_BYTES);
+    memcpy(out + SECP521R1_ECDH_BYTES, y, SECP521R1_ECDH_BYTES);
+    return 1;
+}
+
+static int ecdh_derive(fixture *f, unsigned category) {
+    (void)category;
+    return secp521r1_ecdh_derive_with_context(f->context, f->output.shared, sizeof(f->output.shared),
+                                             &f->peer, f->secret, capture_point, NULL);
+}
+
 static int keypair_tweak(fixture *f, unsigned category) {
     (void)category;
     return secp521r1_keypair_xonly_tweak_add_with_context(f->context, &f->output.keypair, f->tweak);
@@ -137,6 +152,7 @@ static const operation operations[] = {
     {"keygen", keygen, sizeof(secp521r1_pubkey)},
     {"sign", sign, sizeof(secp521r1_ecdsa_signature)},
     {"ecdh", ecdh, SECP521R1_ECDH_BYTES},
+    {"ecdh-derive", ecdh_derive, 2 * SECP521R1_ECDH_BYTES},
     {"keypair-tweak", keypair_tweak, sizeof(secp521r1_keypair)},
     {"calibration", calibration, 0}
 };
@@ -207,7 +223,8 @@ int main(int argc, char **argv) {
     size_t i;
 
     if (argc != 5) {
-        fail("Usage: timing_samples [keygen|sign|ecdh|keypair-tweak|calibration] [blinded|unblinded] samples seed");
+        fail("Usage: timing_samples [keygen|sign|ecdh|ecdh-derive|keypair-tweak|calibration]"
+             " [blinded|unblinded] samples seed");
     }
     for (i = 0; i < sizeof(operations) / sizeof(operations[0]); ++i) {
         if (strcmp(operations[i].name, argv[1]) == 0) {

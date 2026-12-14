@@ -467,35 +467,80 @@ int secp521r1_keypair_xonly_tweak_add(secp521r1_keypair *keypair, const uint8_t 
     return secp521r1_keypair_xonly_tweak_add_with_context(NULL, keypair, tweak);
 }
 
-int secp521r1_ecdh_raw_with_context(const secp521r1_context *context, uint8_t out[SECP521R1_ECDH_BYTES],
-                                   const secp521r1_pubkey *peer, const uint8_t seckey[SECP521R1_SECKEY_BYTES]) {
+static int ecdh_coordinates(fe *x, fe *y, uint32_t *valid, const secp521r1_context *context,
+                            const secp521r1_pubkey *peer, const uint8_t *seckey) {
+    const scalar one = {{1}};
     scalar key;
     point shared;
-    fe x, y;
+
+    if (seckey == NULL || !pubkey_load(&shared, peer)) {
+        return 0;
+    }
+    *valid = secret_key_decode(&key, seckey);
+    /* As in libsecp256k1, run the same path with a valid substitute key
+     * so a caller's derivation can always consume a finite point. */
+    scalar_select(&key, &one, &key, *valid);
+    context_mul_peer(&shared, context, &shared, &key);
+    *valid &= point_to_affine(x, y, &shared);
+    secure_clear(&key, sizeof(key));
+    secure_clear(&shared, sizeof(shared));
+    return 1;
+}
+
+int secp521r1_ecdh_raw_with_context(const secp521r1_context *context, uint8_t out[SECP521R1_ECDH_BYTES],
+                                   const secp521r1_pubkey *peer, const uint8_t seckey[SECP521R1_SECKEY_BYTES]) {
+    fe x;
     uint32_t valid;
 
     if (out == NULL) {
         return 0;
     }
-    if (seckey == NULL || !pubkey_load(&shared, peer)) {
+    if (!ecdh_coordinates(&x, NULL, &valid, context, peer, seckey)) {
         secure_clear(out, SECP521R1_ECDH_BYTES);
         return 0;
     }
-    valid = secret_key_decode(&key, seckey);
-    context_mul_peer(&shared, context, &shared, &key);
-    valid &= point_to_affine(&x, &y, &shared);
     fe_encode(out, &x);
     mask_bytes(out, SECP521R1_ECDH_BYTES, valid);
-    secure_clear(&key, sizeof(key));
-    secure_clear(&shared, sizeof(shared));
     secure_clear(&x, sizeof(x));
-    secure_clear(&y, sizeof(y));
     return (int)valid;
 }
 
 int secp521r1_ecdh_raw(uint8_t out[SECP521R1_ECDH_BYTES], const secp521r1_pubkey *peer,
                        const uint8_t seckey[SECP521R1_SECKEY_BYTES]) {
     return secp521r1_ecdh_raw_with_context(NULL, out, peer, seckey);
+}
+
+int secp521r1_ecdh_derive_with_context(const secp521r1_context *context, uint8_t *out, size_t out_len,
+                                      const secp521r1_pubkey *peer, const uint8_t seckey[SECP521R1_SECKEY_BYTES],
+                                      secp521r1_ecdh_derive_function derive, void *data) {
+    fe x, y;
+    uint8_t x_bytes[SECP521R1_ECDH_BYTES], y_bytes[SECP521R1_ECDH_BYTES];
+    uint32_t valid;
+
+    if (out == NULL || out_len == 0) {
+        return 0;
+    }
+    if (derive == NULL || !ecdh_coordinates(&x, &y, &valid, context, peer, seckey)) {
+        secure_clear(out, out_len);
+        return 0;
+    }
+    fe_encode(x_bytes, &x);
+    fe_encode(y_bytes, &y);
+    secure_clear(&x, sizeof(x));
+    secure_clear(&y, sizeof(y));
+    /* The callback can fail after writing only part of the output. */
+    memset(out, 0, out_len);
+    valid &= (uint32_t)(derive(out, out_len, x_bytes, y_bytes, data) == 1);
+    mask_bytes(out, out_len, valid);
+    secure_clear(x_bytes, sizeof(x_bytes));
+    secure_clear(y_bytes, sizeof(y_bytes));
+    return (int)valid;
+}
+
+int secp521r1_ecdh_derive(uint8_t *out, size_t out_len, const secp521r1_pubkey *peer,
+                         const uint8_t seckey[SECP521R1_SECKEY_BYTES],
+                         secp521r1_ecdh_derive_function derive, void *data) {
+    return secp521r1_ecdh_derive_with_context(NULL, out, out_len, peer, seckey, derive, data);
 }
 
 static uint32_t signature_decode(scalar *r, scalar *s, const uint8_t *encoded) {

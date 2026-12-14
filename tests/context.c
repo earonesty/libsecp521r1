@@ -1,4 +1,5 @@
 #include "secp521r1.h"
+#include "testutil.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -32,6 +33,10 @@ static void check_operations(const secp521r1_context *context) {
     CHECK(memcmp(expected_x, actual_x, sizeof(actual_x)) == 0);
     CHECK(secp521r1_ecdh_raw_with_context(context, peer_key, &expected, peer_key));
     CHECK(memcmp(expected_x, peer_key, sizeof(expected_x)) == 0);
+    CHECK(secp521r1_ecdh_derive(expected_x, sizeof(expected_x), &peer, key, test_ecdh_fold, NULL));
+    CHECK(secp521r1_ecdh_derive_with_context(context, actual_x, sizeof(actual_x), &peer, key,
+                                             test_ecdh_fold, NULL));
+    CHECK(memcmp(expected_x, actual_x, sizeof(actual_x)) == 0);
 
     CHECK(secp521r1_ecdsa_sign_recoverable_sha512(&expected_sig, &expected_id, digest, key));
     CHECK(secp521r1_ecdsa_sign_sha512_with_context(context, &actual_sig, digest, key));
