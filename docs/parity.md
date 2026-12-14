@@ -257,23 +257,36 @@ it also works with the extended, unreduced blinded scalar.
 
 The variable-base accumulator stays in Jacobian coordinates across windows,
 as in OpenSSL. The five doublings per window use the [Jacobian a=-3 formula
-`dbl-2001-b`][jacobian-double]. The [Jacobian `add-1998-cmo-2` formula][jacobian-add]
-uses cached `Z²` and `Z³` for each table point. Each entry also contains its
-double, so masked selection can handle equal inputs. The infinity masks
-take precedence over equality, and the formula yields `Z=0` for inverse
-pairs. The homogeneous-to-Jacobian map is `(X:Y:Z) -> (XZ:YZ²:Z)` for finite
-points, and a mask selects `(1:1:0)` for infinity. The accumulator returns
-through `(X:Y:Z) -> (XZ:Y:Z³)` for the final homogeneous parity correction.
-The exhaustive suite exercises both signs of every pair at four projective
-scales, as well as a full window at every point and scale.
+`dbl-2001-b`][jacobian-double]. Window addition uses the mixed form of
+the [Jacobian `add-1998-cmo-2` formula][jacobian-add]. Each entry stores
+two coordinates and its Jacobian double. The table stores one common
+denominator `C`. For a window addition, interpreting the accumulator as
+`(X:Y:Z/C)` and the table point as `(Xb:Yb:1)` gives points on the
+isomorphic curve with coefficients `a*C^4` and `b*C^6`. The mixed
+formula uses powers of `Z/C` for its intermediate terms. Its output
+denominator on the original curve is `Z*h`, so doubling and the late
+exception masks continue to work in the original coordinates. The
+infinity masks take precedence over equality, and inverse pairs yield
+`Z=0`.
 
 The odd-multiple table walks `P, 3P, …, 31P` in Jacobian coordinates,
-reusing the cached powers and double of `2P` at each step. This keeps
-precomputation in the same coordinates as the window loop, as in
-[libsecp256k1's odd-multiple table][upstream-odd-table]. P-521 uses its
-original curve for the walk so the same `a = -3` doubling formula applies
-throughout. The order-seven exhaustive test checks every entry and its
-cached double for every base and scale, including entries at infinity.
+reusing the cached powers of the fixed step `2P`. Each addition records
+the factor between its input and output denominators. Starting from the
+last entry, backward products of these factors rescale the other
+entries to its denominator, following [libsecp256k1's use of a common
+denominator][upstream-odd-table]. P-521 inverts that denominator once for
+the mixed additions. The input projective scale participates in the
+walk and the resulting table coordinates. Scalar blinding still adds
+a random multiple of the group order before recoding.
+
+The homogeneous-to-Jacobian map is `(X:Y:Z) -> (XZ:YZ²:Z)` for finite
+points, and a mask selects `(1:1:0)` for infinity. The accumulator
+returns through `(X:Y:Z) -> (XZ:Y:Z³)` for the final homogeneous parity
+correction. The order-seven exhaustive build uses general Jacobian
+addition for the table walk because the walk encounters equality and
+infinity on that subgroup. The suite checks every table entry and its
+double, both signs and both addition modes for every pair at four
+scales, and a full window at every point and scale.
 
 OpenSSL's signed-window comments identify an equal-point case near the
 group order. Here the blinded path reaches an equal-point addition with
@@ -724,6 +737,23 @@ scalar and projective blinding enabled, it was still 11–20% slower than
 EVP. Paired changes between the library revisions ranged from
 2.1% faster to effectively flat.
 
+The common-denominator table was compared with `94eea13` using the
+same isolated benchmark and 20 samples of 600 derivations on each core.
+The ordinary lookup scans two field elements per entry, down from five.
+The exceptional lookup also scans the cached three-coordinate double.
+Each time below is a median in microseconds per operation. The paired
+changes are calculated from the corresponding samples in each run.
+
+| Compiler and core | Raw before | Raw current | Blinded before | Blinded current | EVP | Paired blinded change |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| GCC 13.3.0, CPU 2 | 200.5 | 194.6 | 247.8 | 239.4 | 220.6 | −3.49% |
+| GCC 13.3.0, CPU 4 | 197.2 | 195.5 | 246.2 | 238.4 | 220.3 | −2.21% |
+| Clang 18.1.3, CPU 2 | 211.1 | 208.5 | 259.6 | 252.6 | 216.0 | −2.66% |
+| Clang 18.1.3, CPU 4 | 220.2 | 219.2 | 270.8 | 267.2 | 226.3 | −0.70% |
+
+With both library blinding mechanisms enabled, derivation remained
+8–18% slower than OpenSSL EVP on this host.
+
 ## Fixed-base multiplication
 
 Key creation and signing use a signed comb with four blocks, six teeth, and
@@ -945,8 +975,8 @@ python3 tools/check-coverage.py build-coverage
 
 Use a fresh build directory for each run when comparing coverage, since
 GCC accumulates counters across test runs. On GCC 13.3.0 the wide build
-exercised 1,819 instrumented lines and 609 branch outcomes, and the
-portable build exercised 1,867 lines and 569 branch outcomes.
+exercised 1,846 instrumented lines and 617 branch outcomes, and the
+portable build exercised 1,894 lines and 577 branch outcomes.
 
 ## Context blinding
 
@@ -1073,6 +1103,8 @@ ECDH on CPU 2 (GCC 13.3.0, seed 3053, 20,000 samples each).
 The shared signer screened at 0.83 unblinded and 1.13 blinded with
 the default nonce source, and at 1.15 unblinded and 1.27 blinded with
 the nonce callback (GCC 13.3.0, CPU 2, seed 3153, 20,000 samples each).
+The common-denominator table screened at 0.73 unblinded and 1.82
+blinded for ECDH (GCC 13.3.0, CPU 2, seed 3253, 20,000 samples each).
 
 [upstream]: https://github.com/bitcoin-core/secp256k1/tree/6e2c8bc4ecdc6e71dbe7a368f360d8d453ce435d
 [upstream-ecdh]: https://github.com/bitcoin-core/secp256k1/blob/6e2c8bc4ecdc6e71dbe7a368f360d8d453ce435d/include/secp256k1_ecdh.h

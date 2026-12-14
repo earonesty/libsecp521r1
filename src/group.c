@@ -232,6 +232,7 @@ static void jacobian_cache(jacobian_cached *cache, const point *p) {
     fe_mul(&cache->z_cubed, &cache->z_squared, &cache->p.z);
 }
 
+#ifdef SECP521R1_TEST_EXHAUSTIVE
 static void jacobian_term_double(jacobian_term *term) {
     term->twice = term->base.p;
     jacobian_double(&term->twice);
@@ -241,6 +242,8 @@ static void jacobian_fill(jacobian_term *term, const point *p) {
     jacobian_cache(&term->base, p);
     jacobian_term_double(term);
 }
+
+#endif
 
 static void jacobian_sign(jacobian_term *term, uint32_t negate, int check_exceptions) {
     fe negative_y;
@@ -254,18 +257,29 @@ static void jacobian_sign(jacobian_term *term, uint32_t negate, int check_except
     secure_clear(&negative_y, sizeof(negative_y));
 }
 
-static void jacobian_select_table(jacobian_term *out, const jacobian_term table[SECRET_POINT_ENTRIES],
-                                  uint32_t digit, int check_exceptions) {
-    const size_t bytes = check_exceptions ? sizeof(*out) : sizeof(out->base);
-    unsigned char *destination = (unsigned char *)out;
+#ifdef SECP521R1_TEST_EXHAUSTIVE
+typedef jacobian_term jacobian_window;
+#else
+typedef struct {
+    /* Effective affine coordinates, with a Jacobian Z shared by the table. */
+    generator_affine base;
+    jacobian_point twice;
+} jacobian_window;
+#endif
+
+static void jacobian_select_table(jacobian_term *out, const jacobian_window table[SECRET_POINT_ENTRIES],
+                                  const fe *common_z, uint32_t digit, int check_exceptions) {
+    jacobian_window choice;
+    const size_t bytes = check_exceptions ? sizeof(choice) : sizeof(choice.base);
+    unsigned char *destination = (unsigned char *)&choice;
     unsigned char mask[SECRET_POINT_ENTRIES];
     unsigned i;
 
     for (i = 0; i < SECRET_POINT_ENTRIES; ++i) {
         mask[i] = (unsigned char)limbs_mask(point_digit_equal(digit, i));
     }
-    /* Reduce each byte across entries before storing it. The column
-     * count is public and one mask is reused per entry. */
+    /* One mask per entry. Only the public exception cutoff controls
+     * whether the scan reads the cached double. */
     for (i = 0; i < bytes; ++i) {
         unsigned char selected = 0;
         unsigned j;
@@ -277,16 +291,37 @@ static void jacobian_select_table(jacobian_term *out, const jacobian_term table[
         }
         destination[i] = selected;
     }
+#ifdef SECP521R1_TEST_EXHAUSTIVE
+    (void)common_z;
+    out->base = choice.base;
+#else
+    out->base.p.x = choice.base.x;
+    out->base.p.y = choice.base.y;
+    out->base.p.z = *common_z;
+#endif
+    if (check_exceptions) {
+        out->twice = choice.twice;
+    }
+    secure_clear(&choice, sizeof(choice));
     secure_clear(mask, sizeof(mask));
 }
 
 static uint32_t jacobian_add_formula(jacobian_point *sum, const jacobian_point *a,
-                                     const jacobian_cached *b, int affine, int test_equal) {
-    fe z1z1, u1, s1, h, r, hh, hhh, v;
+                                     const jacobian_cached *b, int affine, int test_equal,
+                                     const fe *inverse_common_z, fe *ratio) {
+    fe az, z1z1, u1, s1, h, r, hh, hhh, v;
 
-    /* add-1998-cmo-2 with the table entry's Z^2 and Z^3 cached.
-     * The public affine specialization has Z=1. The sum may alias a. */
-    fe_square(&z1z1, &a->z);
+    /* add-1998-cmo-2. The sum may alias a. For an effective affine
+     * entry with table denominator C, (a.x, a.y, a.z/C) is the
+     * accumulator on the scaled curve. Only the input powers use
+     * a.z/C. Multiplying the mixed output (a.z/C)*h by C restores
+     * the original curve, so the final product uses a.z directly. */
+    if (inverse_common_z != NULL) {
+        fe_mul(&az, &a->z, inverse_common_z);
+    } else {
+        az = a->z;
+    }
+    fe_square(&z1z1, &az);
     if (affine) {
         u1 = a->x;
         s1 = a->y;
@@ -296,7 +331,7 @@ static uint32_t jacobian_add_formula(jacobian_point *sum, const jacobian_point *
     }
     fe_mul(&h, &b->p.x, &z1z1);
     fe_sub(&h, &h, &u1);
-    fe_mul(&r, &z1z1, &a->z);
+    fe_mul(&r, &z1z1, &az);
     fe_mul(&r, &r, &b->p.y);
     fe_sub(&r, &r, &s1);
 
@@ -309,21 +344,29 @@ static uint32_t jacobian_add_formula(jacobian_point *sum, const jacobian_point *
     fe_mul(&sum->y, &r, &sum->y);
     fe_mul(&s1, &s1, &hhh);
     fe_sub(&sum->y, &sum->y, &s1);
-    fe_mul(&sum->z, &a->z, &h);
-    if (!affine) {
-        fe_mul(&sum->z, &sum->z, &b->p.z);
+    if (ratio != NULL) {
+        /* General addition can also return the factor from Z to Z'. */
+        fe_mul(ratio, &h, &b->p.z);
+        fe_mul(&sum->z, &a->z, ratio);
+    } else {
+        fe_mul(&sum->z, &a->z, &h);
+        if (!affine) {
+            fe_mul(&sum->z, &sum->z, &b->p.z);
+        }
     }
     return test_equal ? fe_is_zero(&h) & fe_is_zero(&r) : 0;
 }
 
-static void jacobian_add_term(jacobian_point *out, const jacobian_point *a, const jacobian_term *b) {
+static void jacobian_add_term(jacobian_point *out, const jacobian_point *a, const jacobian_term *b,
+                              const fe *inverse_common_z) {
     const uint32_t a_infinity = fe_is_zero(&a->z);
     const uint32_t b_infinity = fe_is_zero(&b->base.p.z);
     jacobian_point sum;
-    const uint32_t equal = jacobian_add_formula(&sum, a, &b->base, 0, 1);
+    const uint32_t equal = jacobian_add_formula(&sum, a, &b->base, inverse_common_z != NULL, 1,
+                                                inverse_common_z, NULL);
 
-    /* Equal finite inputs use the cached double. Infinity masks take
-     * precedence, and the formula yields Z=0 for inverse inputs. */
+    /* Equal finite points use the cached double. The infinity masks
+     * take precedence, and inverse inputs give Z=0. */
     jacobian_select(&sum, &sum, &b->twice, equal);
     jacobian_select(&sum, &sum, a, b_infinity);
     jacobian_select(out, &sum, &b->base.p, a_infinity);
@@ -334,12 +377,15 @@ static void jacobian_cache_coordinates(jacobian_cached *cache) {
     fe_mul(&cache->z_cubed, &cache->z_squared, &cache->p.z);
 }
 
-static void jacobian_odd_multiples(jacobian_term table[SECRET_POINT_ENTRIES], const point *p) {
+#ifdef SECP521R1_TEST_EXHAUSTIVE
+static void jacobian_odd_multiples(jacobian_window table[SECRET_POINT_ENTRIES], const point *p,
+                                   fe *common_z, fe *inverse_common_z) {
     jacobian_term step;
     unsigned i;
+    (void)common_z;
+    (void)inverse_common_z;
 
-    /* Keep the odd multiples in the same coordinates the window loop uses.
-     * Each new entry adds 2P, whose cached powers and double are shared. */
+    /* The small subgroup contains exceptional pairs in this walk. */
     jacobian_fill(&table[0], p);
     step.base.p = table[0].twice;
     jacobian_cache_coordinates(&step.base);
@@ -347,12 +393,60 @@ static void jacobian_odd_multiples(jacobian_term table[SECRET_POINT_ENTRIES], co
     for (i = 1; i < SECRET_POINT_ENTRIES; ++i) {
         jacobian_term *term = &table[i];
 
-        jacobian_add_term(&term->base.p, &table[i - 1].base.p, &step);
+        jacobian_add_term(&term->base.p, &table[i - 1].base.p, &step, NULL);
         jacobian_cache_coordinates(&term->base);
         jacobian_term_double(term);
     }
     secure_clear(&step, sizeof(step));
 }
+#else
+static void jacobian_odd_multiples(jacobian_window table[SECRET_POINT_ENTRIES], const point *p,
+                                   fe *common_z, fe *inverse_common_z) {
+    jacobian_cached step;
+    jacobian_point current;
+    fe ratios[SECRET_POINT_ENTRIES], factor = {{1}}, factor2, factor3;
+    unsigned i;
+
+    jacobian_from_point(&current, &factor2, p);
+    step.p = current;
+    jacobian_double(&step.p);
+    jacobian_cache_coordinates(&step);
+    table[0].base.x = current.x;
+    table[0].base.y = current.y;
+    table[0].twice = step.p;
+    for (i = 1; i < SECRET_POINT_ENTRIES; ++i) {
+        jacobian_window *term = &table[i];
+
+        /* For finite P, the odd precursor cannot equal ±2P because
+         * the order is greater than 31. With P at infinity, the
+         * formula gives Z=0 throughout the walk. */
+        jacobian_add_formula(&current, &current, &step, 0, 0, NULL, &ratios[i]);
+        term->base.x = current.x;
+        term->base.y = current.y;
+        term->twice = current;
+        jacobian_double(&term->twice);
+    }
+    *common_z = current.z;
+    fe_inverse(inverse_common_z, common_z);
+    /* Z_i = Z_{i-1} * ratios[i]. The running backward product gives
+     * a factor F with Z_{i-1} * F = common_z. Multiply X by F² and
+     * Y by F³ to retain the original point at the shared denominator. */
+    for (i = SECRET_POINT_ENTRIES - 1; i > 0; --i) {
+        generator_affine *entry = &table[i - 1].base;
+        fe_mul(&factor, &factor, &ratios[i]);
+        fe_square(&factor2, &factor);
+        fe_mul(&factor3, &factor2, &factor);
+        fe_mul(&entry->x, &entry->x, &factor2);
+        fe_mul(&entry->y, &entry->y, &factor3);
+    }
+    secure_clear(ratios, sizeof(ratios));
+    secure_clear(&factor, sizeof(factor));
+    secure_clear(&factor2, sizeof(factor2));
+    secure_clear(&factor3, sizeof(factor3));
+    secure_clear(&current, sizeof(current));
+    secure_clear(&step, sizeof(step));
+}
+#endif
 
 static uint32_t secret_point_window(const uint8_t *encoded, unsigned length, unsigned bit) {
     const unsigned byte = length - 1 - bit / 8;
@@ -369,12 +463,19 @@ static void point_mul_encoded(point *out, const point *p, const uint8_t *encoded
     /* Both scalar encodings use one bit of the first byte. */
     const unsigned bits = 8u * length - 7u;
     const unsigned windows = (bits + SECRET_POINT_WIDTH - 1) / SECRET_POINT_WIDTH;
-    jacobian_term table[SECRET_POINT_ENTRIES], selected;
+    jacobian_window table[SECRET_POINT_ENTRIES];
+    jacobian_term selected;
     jacobian_point acc = {{{1}}, {{1}}, {{0}}};
     point correction, homogeneous;
+    fe common_z, inverse_z;
+#ifdef SECP521R1_TEST_EXHAUSTIVE
+    const fe *zinv = NULL;
+#else
+    const fe *zinv = &inverse_z;
+#endif
     unsigned row;
 
-    jacobian_odd_multiples(table, p);
+    jacobian_odd_multiples(table, p, &common_z, &inverse_z);
     /* For B bits rounded to whole windows, split floor(k/2)+2^(B-1)
      * into digits d. The signed digits 2d-31 reconstruct k if it is
      * odd and k+1 otherwise. Insert the high bit and subtract P for
@@ -398,16 +499,16 @@ static void point_mul_encoded(point *out, const point *p, const uint8_t *encoded
         const int check_exceptions = bits > 520 + (row - 1) * SECRET_POINT_WIDTH;
 #endif
 
-        jacobian_select_table(&selected, table, index, check_exceptions);
+        jacobian_select_table(&selected, table, &common_z, index, check_exceptions);
         jacobian_sign(&selected, negate, check_exceptions);
         if (row == windows) {
             acc = selected.base.p;
         } else {
             jacobian_double_window(&acc);
             if (check_exceptions) {
-                jacobian_add_term(&acc, &acc, &selected);
+                jacobian_add_term(&acc, &acc, &selected, zinv);
             } else {
-                jacobian_add_formula(&acc, &acc, &selected.base, 0, 0);
+                jacobian_add_formula(&acc, &acc, &selected.base, zinv != NULL, 0, zinv, NULL);
             }
         }
     }
@@ -415,6 +516,8 @@ static void point_mul_encoded(point *out, const point *p, const uint8_t *encoded
     point_select(&correction, &correction, &point_infinity, encoded[length - 1] & 1u);
     jacobian_to_point(&homogeneous, &acc);
     point_add(out, &homogeneous, &correction);
+    secure_clear(&common_z, sizeof(common_z));
+    secure_clear(&inverse_z, sizeof(inverse_z));
     secure_clear(&acc, sizeof(acc));
     secure_clear(&selected, sizeof(selected));
     secure_clear(&correction, sizeof(correction));
@@ -553,7 +656,7 @@ static void jacobian_add_var(jacobian_point *acc, const jacobian_cached *term, i
         *acc = term->p;
         return;
     }
-    if (jacobian_add_formula(&sum, acc, term, affine, 1)) {
+    if (jacobian_add_formula(&sum, acc, term, affine, 1, NULL, NULL)) {
         jacobian_double(acc);
     } else {
         *acc = sum;

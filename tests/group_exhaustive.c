@@ -84,8 +84,12 @@ static void reference_group(point out[EXHAUSTIVE_ORDER]) {
 static void check_addition(const point subgroup[EXHAUSTIVE_ORDER]) {
     static const fe scales[] = {{{1}}, {{2}}, {{13}}, {{0xfffffff0u}}};
     point scaled[EXHAUSTIVE_ORDER][sizeof(scales) / sizeof(scales[0])];
+    fe inverse_scales[sizeof(scales) / sizeof(scales[0])];
     unsigned i, j, l, r;
 
+    for (l = 0; l < sizeof(scales) / sizeof(scales[0]); ++l) {
+        fe_inverse(&inverse_scales[l], &scales[l]);
+    }
     for (i = 0; i < EXHAUSTIVE_ORDER; ++i) {
         for (l = 0; l < sizeof(scales) / sizeof(scales[0]); ++l) {
             point_rescale(&scaled[i][l], &subgroup[i], &scales[l]);
@@ -108,7 +112,7 @@ static void check_addition(const point subgroup[EXHAUSTIVE_ORDER]) {
             check_point(&result, &subgroup[(i << SECRET_POINT_WIDTH) % EXHAUSTIVE_ORDER]);
             point_negate(&result, left);
             check_point(&result, &subgroup[(EXHAUSTIVE_ORDER - i) % EXHAUSTIVE_ORDER]);
-            jacobian_odd_multiples(odd, left);
+            jacobian_odd_multiples(odd, left, NULL, NULL);
             for (entry = 0; entry < SECRET_POINT_ENTRIES; ++entry) {
                 const unsigned multiple = (2 * entry + 1) * i;
 
@@ -132,14 +136,27 @@ static void check_addition(const point subgroup[EXHAUSTIVE_ORDER]) {
                     check_point(&result, expected);
                     jacobian_from_point(&jacobian, &z_squared, left);
                     jacobian_fill(&term, right);
-                    jacobian_add_term(&jacobian, &jacobian, &term);
+                    jacobian_add_term(&jacobian, &jacobian, &term, NULL);
                     jacobian_to_point(&result, &jacobian);
                     check_point(&result, expected);
                     jacobian_from_point(&jacobian, &z_squared, left);
                     jacobian_sign(&term, 1, 1);
-                    jacobian_add_term(&jacobian, &jacobian, &term);
+                    jacobian_add_term(&jacobian, &jacobian, &term, NULL);
                     jacobian_to_point(&result, &jacobian);
                     check_point(&result, &subgroup[(i + EXHAUSTIVE_ORDER - j) % EXHAUSTIVE_ORDER]);
+
+                    /* The right point's Z can serve as a shared denominator.
+                     * Test the effective-affine addition with each sign,
+                     * including the masked equality and infinity cases. */
+                    jacobian_from_point(&jacobian, &z_squared, left);
+                    jacobian_add_term(&jacobian, &jacobian, &term, &inverse_scales[r]);
+                    jacobian_to_point(&result, &jacobian);
+                    check_point(&result, &subgroup[(i + EXHAUSTIVE_ORDER - j) % EXHAUSTIVE_ORDER]);
+                    jacobian_from_point(&jacobian, &z_squared, left);
+                    jacobian_sign(&term, 1, 1);
+                    jacobian_add_term(&jacobian, &jacobian, &term, &inverse_scales[r]);
+                    jacobian_to_point(&result, &jacobian);
+                    check_point(&result, expected);
                 }
                 if (j != 0) {
                     const generator_affine right = {subgroup[j].x, subgroup[j].y};
