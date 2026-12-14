@@ -15,7 +15,7 @@ verified increment to GitHub and check the hosted CI result.
 | Arithmetic and multiplication | `src/field*`, `src/scalar*`, `src/modinv*`, `src/group*`, `src/ecmult*` | Verify reduction modulo the P-521 prime and independently modulo the group order. Exercise the portable limb backend and any optimized backend against a big-integer oracle. Measure fixed-base precomputation and joint public multiplication. Any curve-specific optimization needs a P-521 derivation. |
 | Secret handling | `src/ctime_tests.c`, `src/checkmem.h`, context randomization, constant-time table selection and clearing | Document secret inputs, declassification points, failure semantics and threat model. Exercise secret-key paths with taint analysis across optimized compiler builds, collect statistical timing data, and review blinding and clearing. |
 | Correctness and coverage | `src/tests.c`, `src/tests_exhaustive.c`, `src/wycheproof/`, examples | Run pinned standards and Wycheproof vectors, differential tests, malformed input cases, and exhaustive group-law tests on a suitable small-order test curve where formulas are shared. Report line and branch coverage and account for untested branches. Run reproducible parser and API fuzz targets under sanitizers. |
-| Performance | `src/bench*.c`, generated precomputation tables | Compare key generation, signing, verification, ECDH and inner operations. Record compiler, flags, machine, iterations and variability. Use same-curve controls, including OpenSSL P-521 and the unoptimized project baseline, to measure speedups. Keep secp256k1 results as engineering context. |
+| Performance | `src/bench*.c`, generated precomputation tables | Use libsecp256k1 as a reference for benchmark design and optimization techniques. Measure speedups against earlier P-521 builds. Use optimized OpenSSL P-521 EVP as the same-curve target for variable-base ECDH. Record compiler, flags, machine, iterations and variability. |
 | Build, CI and documentation | `CMakeLists.txt`, `ci/`, `.github/workflows/`, `include/`, `examples/`, `SECURITY.md` | Run the same entry points locally and in CI. Cover GCC and Clang across releases, sanitizer and side-channel jobs, portable and optimized backends, multiple architectures, shared and static install consumers, and working examples. Document build, API, public encodings, implementation assumptions and security reporting. |
 
 ## Applicability of upstream modules
@@ -645,8 +645,12 @@ sample ran 500 operations. Medians are in microseconds per operation.
 
 ## OpenSSL P-521 ECDH target
 
-The variable-base ECDH target is to meet or beat OpenSSL P-521 on the same
-hardware. Build the paired benchmark with OpenSSL 3 development headers.
+The variable-base ECDH target is to meet or beat optimized OpenSSL P-521
+EVP on the same hardware. Report unblinded and blinded P-521 results
+separately and use the blinded result when judging the protected path.
+The secp256k1 timings above describe a different curve and provide
+engineering context. Build the paired benchmark with OpenSSL 3
+development headers.
 
 ```sh
 cmake -S . -B build-ecdh -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON -DSECP521R1_BENCHMARKS=ON
