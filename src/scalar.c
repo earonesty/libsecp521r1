@@ -182,6 +182,65 @@ void scalar_inverse(scalar *out, const scalar *a) {
     secure_clear(powers, sizeof(powers));
 }
 
+static void scalar_shift_right_one(scalar *value) {
+    uint32_t high_bit = 0;
+    unsigned i;
+
+    for (i = LIMB_COUNT; i != 0; --i) {
+        const uint32_t word = value->limb[i - 1];
+
+        value->limb[i - 1] = (word >> 1) | high_bit;
+        high_bit = word << (LIMB_BITS - 1);
+    }
+}
+
+static void scalar_strip_even_var(scalar *value, scalar *coefficient) {
+    while ((value->limb[0] & 1u) == 0) {
+        scalar_shift_right_one(value);
+        /* Adding the odd modulus makes an odd numerator even. The sum
+         * is below 2n and fits in the limb radix. */
+        if ((coefficient->limb[0] & 1u) != 0) {
+            limbs_add(coefficient->limb, coefficient->limb, order.limb, UINT32_MAX);
+        }
+        scalar_shift_right_one(coefficient);
+    }
+}
+
+static int scalar_compare_var(const scalar *a, const scalar *b) {
+    unsigned i;
+
+    for (i = LIMB_COUNT; i != 0; --i) {
+        const uint32_t x = a->limb[i - 1], y = b->limb[i - 1];
+
+        if (x != y) {
+            return x < y ? -1 : 1;
+        }
+    }
+    return 0;
+}
+
+void scalar_inverse_var(scalar *out, const scalar *a) {
+    scalar u = *a, v = order;
+    scalar x = r_squared, y = zero;
+
+    /* Binary extended GCD on t = aR mod n, starting with (u,v) = (t,n).
+     * Maintain t*x = R^2*u and t*y = R^2*v modulo n. Each subtraction
+     * reduces the larger odd value. At u=0, v=gcd(t,n)=1 for nonzero t,
+     * so y is the Montgomery representative of the inverse. */
+    while (!scalar_is_zero(&u)) {
+        scalar_strip_even_var(&u, &x);
+        scalar_strip_even_var(&v, &y);
+        if (scalar_compare_var(&u, &v) >= 0) {
+            limbs_sub(u.limb, u.limb, v.limb);
+            scalar_sub(&x, &x, &y);
+        } else {
+            limbs_sub(v.limb, v.limb, u.limb);
+            scalar_sub(&y, &y, &x);
+        }
+    }
+    *out = y;
+}
+
 uint32_t scalar_equal(const scalar *a, const scalar *b) {
     return limbs_equal(a->limb, b->limb);
 }

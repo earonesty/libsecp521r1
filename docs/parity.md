@@ -100,11 +100,27 @@ Scalars are residues modulo the P-521 group order from SP 800-186, section
 algorithm 14.32. The constants are derived from the group order `n`
 as `R^2 mod n`, `-n^-1 mod 2^32`, and `(n + 1) / 2`.
 
-The upstream scalar layer uses specialized reduction and safegcd inversion.
-This backend eliminates low words using Montgomery reduction and inverts
-through four-bit fixed-exponent windows of `n - 2`. Window indices and branches
-depend on that public exponent. Field and scalar operations share fixed-width
-limb multiplication, comparisons, conditional selection, and encoding.
+The upstream scalar layer uses specialized reduction and separate safegcd
+inversions for secret and public operands. P-521 eliminates low words using
+Montgomery reduction. Secret inversion uses four-bit fixed-exponent windows
+of `n - 2`, with indices and branches determined by that public exponent.
+Field and scalar operations share fixed-width limb multiplication,
+comparisons, conditional selection, and encoding.
+
+Verification and recovery use a variable-time binary extended GCD
+inversion. It is the modular inverse form of [HAC algorithm 14.61][hac].
+For Montgomery input `t = aR mod n`, initialize integer values
+`(u,v) = (t,n)` and coefficients `(x,y) = (R²,0) mod n`.
+Halving and subtraction preserve `t*x ≡ R²*u` and `t*y ≡ R²*v`
+modulo `n`. Since `n` is odd, coefficient halving adds `n` to an odd
+coefficient before shifting. At termination `u = 0` and, for nonzero
+input, `v = 1`, so `y = a⁻¹R mod n`. The scalar tests compare both
+inversions with OpenSSL, including zero and in-place output.
+
+On the Ryzen 9 8945HS with GCC 13.3.0 Release, `bench_scalar 3000`
+measured median CPU times of 152.4 µs for fixed-exponent inversion and
+14.8 µs for binary GCD over five alternating samples. This measures
+inversion alone. Signing continues to call the fixed-pattern function.
 
 The upstream scalar decoder reports overflow while reducing the input. The
 P-521 layer provides both a strict decoder that clears its output at or above

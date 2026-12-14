@@ -109,7 +109,7 @@ static void check_pair(const BIGNUM *x, const BIGNUM *y, const BIGNUM *n,
 }
 
 static void check_inverse(const BIGNUM *x, const BIGNUM *n, BN_CTX *ctx) {
-    scalar a, inverse;
+    scalar a, inverse, var_in_place;
     BIGNUM *want;
 
     ++test_case;
@@ -124,6 +124,11 @@ static void check_inverse(const BIGNUM *x, const BIGNUM *n, BN_CTX *ctx) {
     }
     scalar_inverse(&inverse, &a);
     check_encoded(&inverse, want);
+    scalar_inverse_var(&inverse, &a);
+    check_encoded(&inverse, want);
+    var_in_place = a;
+    scalar_inverse_var(&var_in_place, &var_in_place);
+    check_encoded(&var_in_place, want);
     scalar_inverse(&a, &a);
     check_encoded(&a, want);
     BN_CTX_end(ctx);
