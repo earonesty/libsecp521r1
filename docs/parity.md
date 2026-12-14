@@ -282,6 +282,28 @@ The Clang sanitizer jobs each run 12,000 inputs with a fixed seed, one
 job per field backend. AddressSanitizer and UndefinedBehaviorSanitizer
 instrument the library and the harness.
 
+## ECDSA signing retries
+
+The pinned libsecp256k1 tests inject invalid nonce candidates and compare
+the final signature with a direct run on the first accepted candidate.
+The P-521 test follows that pattern and also forces a valid nonce that
+produces zero `s`. It uses digest 1 and private scalar
+`-x(G)^(-1) mod n`, so that signing with nonce 1 gives zero `s`.
+The final candidate signs successfully after zero, an oversized integer,
+the order, the order plus one, and the zero-`s` candidate. The test checks
+the signature against a direct run and checks verification, recovery,
+and the recovery ID on the randomized-context path.
+
+The test compiles the library signing source with a substituted nonce
+generator. The regular coverage report measures the installed build.
+To inspect branch counts from the retry test in a GCC coverage build,
+run the following after CTest and inspect both
+`disclose_retry_result(success)` conditions in the generated report.
+
+```sh
+(cd build && gcov -b -c CMakeFiles/test_sign_retry.dir/src/secp521r1.c.gcno)
+```
+
 ## Context blinding
 
 Caller-owned preallocated contexts implement seeded blinding for key
