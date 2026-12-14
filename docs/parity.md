@@ -197,6 +197,14 @@ raw medians of 764–799 µs at `2188f39` and 652–653 µs with rotations.
 Blinded medians were 920–935 µs and 792–815 µs, respectively. OpenSSL
 EVP measured 253–255 µs in the rotation runs.
 
+The wide backend also takes a reduction technique from [OpenSSL's P-521
+implementation][openssl-p521]. It splits each 128-bit product column into
+radix digits independently and folds the resulting short carries. The
+field differential test includes `(p - 2)(p - 2^520)`, whose second fold
+spills before yielding one. On the same paired benchmark, this brought raw
+medians from 647–655 µs to 567–574 µs and blinded medians from 784–797 µs to
+683–685 µs. OpenSSL EVP measured 245–249 µs in the corresponding runs.
+
 Memcheck covers table selection, point arithmetic and affine conversion
 with secret scalar and coordinate inputs. OpenSSL differential tests cover
 unblinded and maximally blinded scalar inputs, including in-place output.
@@ -384,15 +392,17 @@ mask maps the modulus to zero. See [NIST SP 800-186, appendix G.1.4][folding].
 
 [OpenSSL 3.0.13's P-521 implementation][openssl-p521] also groups products
 into explicit radix-2^58 columns. The wide backend generates its own
-column expressions from the wrap and squaring identities. When the
-first carry fold spills, its remainder is smaller than the incoming carry,
-which is below `2^63`. The last increment therefore touches at most two
-limbs. The field tests include `(p-2^29)^2`, which carries into the second
-limb during that increment. CI checks the generated expressions.
+column expressions from the wrap and squaring identities. CI checks these
+generated expressions. The current reducer splits those columns into
+three radix digits before folding. Its first carry is at most four, so
+any spill from the second fold is resolved by incrementing the low limb.
+The field tests include `(p-2^29)^2`, whose residue lies on the first
+wide-limb boundary at `2^58`.
 
 The paired ECDH benchmark on the Ryzen 9 8945HS with GCC 13.3.0 Release
 measured wide raw ECDH medians of 1,255–1,271 µs at `528291e` and
-978–986 µs with these field changes. Blinded ECDH moved from
+978–986 µs after generating the columns and shortening the carry fold at
+`2104253`. Blinded ECDH moved from
 1,549–1,553 µs to 1,199–1,213 µs. OpenSSL EVP medians across those
 four runs were 260–267 µs. All runs used CPU 2 and 350 operations per sample.
 

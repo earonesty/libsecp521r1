@@ -73,28 +73,29 @@ static uint64_t fold_wide(uint64_t value[WIDE_LIMBS], uint64_t carry) {
     return carry >> WIDE_TOP_BITS;
 }
 
-static void reduce_wide(fe *out, uint128 columns[WIDE_LIMBS]) {
+static void reduce_wide(fe *out, const uint128 columns[WIDE_LIMBS]) {
     uint64_t value[WIDE_LIMBS];
     uint64_t all_ones = mask_limb, carry;
     uint32_t keep;
     unsigned i;
 
-    /* Each column contains at most nine products with weight at most
-     * two, so accumulation fits in 121 bits. The top column contains
-     * only unwrapped products. After propagating, its carry over bit
-     * 521 fits in 63 bits. Fold that carry and the possible single
-     * residual bit. The result is at most p. */
-    for (i = 0; i < WIDE_LIMBS - 1; ++i) {
-        value[i] = (uint64_t)columns[i] & mask_limb;
-        columns[i + 1] += columns[i] >> WIDE_BITS;
+    /* Split each column independently into three radix-2^58 digits.
+     * Digits crossing limb nine acquire a factor of two modulo p. */
+    value[0] = ((uint64_t)columns[0] & mask_limb) +
+        2 * (((uint64_t)(columns[8] >> WIDE_BITS) & mask_limb) + (uint64_t)(columns[7] >> (2 * WIDE_BITS)));
+    value[1] = ((uint64_t)columns[1] & mask_limb) +
+        ((uint64_t)(columns[0] >> WIDE_BITS) & mask_limb) + 2 * (uint64_t)(columns[8] >> (2 * WIDE_BITS));
+    for (i = 2; i < WIDE_LIMBS; ++i) {
+        value[i] = ((uint64_t)columns[i] & mask_limb) +
+            ((uint64_t)(columns[i - 1] >> WIDE_BITS) & mask_limb) +
+            (uint64_t)(columns[i - 2] >> (2 * WIDE_BITS));
     }
-    value[WIDE_LIMBS - 1] = (uint64_t)columns[WIDE_LIMBS - 1] & mask_top;
-    carry = fold_wide(value, (uint64_t)(columns[WIDE_LIMBS - 1] >> WIDE_TOP_BITS));
-    /* If the fold spills, its remainder is smaller than the carry it
-     * added (< 2^63). Adding the spill therefore touches at most two limbs. */
+    /* A column fits in 121 bits, so its third digit is at most 31.
+     * The carry from the first fold is at most four. If the second
+     * fold spills, its remainder is smaller than that carry. */
+    carry = fold_wide(value, 0);
+    carry = fold_wide(value, carry);
     value[0] += carry;
-    value[1] += value[0] >> WIDE_BITS;
-    value[0] &= mask_limb;
 
     for (i = 0; i < WIDE_LIMBS - 1; ++i) {
         all_ones &= value[i];
