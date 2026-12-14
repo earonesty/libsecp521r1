@@ -297,6 +297,31 @@ The Clang sanitizer jobs each run 12,000 inputs with a fixed seed, one
 job per field backend. AddressSanitizer and UndefinedBehaviorSanitizer
 instrument the library and the harness.
 
+## Exhaustive group-law tests
+
+The pinned libsecp256k1 compiles its exhaustive suite with alternate curve
+parameters over its normal field. P-521's `secp521r1.group_exhaustive`
+test compiles the production point implementation over the normal P-521
+field with a generator of order seven and `a = -3`. Its alternate
+coefficient and generator come from [Kubert's order-seven family][kubert]
+at `t = 3`. OpenSSL constructs the reference subgroup by independent point
+addition and verifies that the generator first reaches infinity at seven.
+
+The test covers all ordered pairs with four projective scales per input,
+both output aliases, doubling, negation, mixed addition, and finite SEC 1
+encoding. It also covers every combination of base and multiplier for
+variable-base multiplication, with and without blinding, and all 343
+combinations of base and multipliers for joint multiplication. All seven
+scalars are exercised with a four-bit, test-only fixed-base comb. The
+scalar layer still uses the P-521 order. The test chooses a blinding
+factor divisible by seven so the extra multiple of the P-521 order
+vanishes in the test subgroup. The production-curve tests cover the
+real generator table, scalar arithmetic, and ECDSA.
+
+CI regenerates the test curve and comb with
+`python3 tools/gen-generator-table.py --exhaustive` and compares the
+resulting file byte for byte.
+
 ## Native build matrix
 
 The pinned libsecp256k1 CI includes native Linux ARM64, Apple Silicon,
@@ -365,6 +390,7 @@ outputs match across contexts, reseeding, resets, and context-free calls.
 [bip327]: https://bips.dev/327/
 [bip324]: https://bips.dev/324/#elligatorswift-encoding-of-curve-x-coordinates
 [bip352]: https://bips.dev/352/
+[kubert]: https://personal.math.ubc.ca/~bennett/torsineq.pdf#page=3
 [curve]: https://csrc.nist.gov/pubs/sp/800/186/final
 [folding]: https://nvlpubs.nist.gov/nistpubs/SpecialPublications/NIST.SP.800-186.pdf#page=65
 [ecdsa]: https://csrc.nist.gov/pubs/fips/186-5/final

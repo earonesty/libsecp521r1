@@ -1,29 +1,6 @@
 #include "group.h"
 #include "clear.h"
 
-/* Curve coefficient b and generator from NIST SP 800-186, section 3.2.1.5. */
-static const fe curve_b = {{
-    0x6b503f00u, 0xef451fd4u, 0x3d2c34f1u, 0x3573df88u, 0x3bb1bf07u,
-    0x1652c0bdu, 0xec7e937bu, 0x56193951u, 0x8ef109e1u, 0xb8b48991u,
-    0x99b315f3u, 0xa2da725bu, 0xb68540eeu, 0x929a21a0u, 0x8e1c9a1fu,
-    0x953eb961u, 0x00000051u
-}};
-
-const point point_generator = {
-    {{
-        0xc2e5bd66u, 0xf97e7e31u, 0x856a429bu, 0x3348b3c1u, 0xa2ffa8deu,
-        0xfe1dc127u, 0xefe75928u, 0xa14b5e77u, 0x6b4d3dbau, 0xf828af60u,
-        0x053fb521u, 0x9c648139u, 0x2395b442u, 0x9e3ecb66u, 0x0404e9cdu,
-        0x858e06b7u, 0x000000c6u
-    }},
-    {{
-        0x9fd16650u, 0x88be9476u, 0xa272c240u, 0x353c7086u, 0x3fad0761u,
-        0xc550b901u, 0x5ef42640u, 0x97ee7299u, 0x273e662cu, 0x17afbd17u,
-        0x579b4468u, 0x98f54449u, 0x2c7d1bd9u, 0x5c8a5fb4u, 0x9a3bc004u,
-        0x39296a78u, 0x00000118u
-    }},
-    {{1}}
-};
 const point point_infinity = { {{0}}, {{1}}, {{0}} };
 
 /* The shared middle terms in Renes-Costello-Batina algorithms 4 and 6. */
@@ -35,7 +12,11 @@ typedef struct {
     fe x, y;
 } generator_affine;
 
-#include "precomputed_generator.inc"
+#ifdef SECP521R1_TEST_EXHAUSTIVE
+#include "group_order7.inc"
+#else
+#include "group_p521.inc"
+#endif
 
 static void fe_triple(fe *out, const fe *a) {
     fe twice;
@@ -267,9 +248,9 @@ void point_mul_generator_scaled(point *out, const scalar *k, const fe *scale) {
     unsigned row, block, tooth;
 
     acc.y = *scale;
-    /* With d = k + (2^528-1)/2 mod n, the signed powers of G/2
-     * selected by d sum to k*G. Each table row groups six powers
-     * spaced 22 bits apart. The iteration step supplies the row shift. */
+    /* Let bits be the width of the comb. With d congruent to
+     * k + (2^bits-1)/2 modulo the generator's order, the selected
+     * signed powers of G/2 sum to k*G. Each iteration supplies a row shift. */
     scalar_decode_reduce(&recoded, generator_comb_offset);
     scalar_add(&recoded, &recoded, k);
     scalar_encode(encoded, &recoded);

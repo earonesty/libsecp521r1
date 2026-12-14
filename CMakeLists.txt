@@ -47,11 +47,13 @@ endif()
 message(STATUS "libsecp521r1 field backend: ${field_backend}")
 
 add_library(secp521r1_arithmetic OBJECT
-    src/field.c src/field_${field_backend}.c src/scalar.c src/group.c src/sha512.c src/nonce.c)
+    src/field.c src/field_${field_backend}.c src/scalar.c src/sha512.c src/nonce.c)
 target_include_directories(secp521r1_arithmetic PUBLIC src)
-set_target_properties(secp521r1_arithmetic PROPERTIES POSITION_INDEPENDENT_CODE ${BUILD_SHARED_LIBS})
+add_library(secp521r1_group OBJECT src/group.c)
+set_target_properties(secp521r1_arithmetic secp521r1_group PROPERTIES POSITION_INDEPENDENT_CODE ${BUILD_SHARED_LIBS})
 
-add_library(secp521r1 src/secp521r1.c src/der.c src/context.c $<TARGET_OBJECTS:secp521r1_arithmetic>)
+add_library(secp521r1 src/secp521r1.c src/der.c src/context.c
+    $<TARGET_OBJECTS:secp521r1_arithmetic> $<TARGET_OBJECTS:secp521r1_group>)
 add_library(secp521r1::secp521r1 ALIAS secp521r1)
 target_include_directories(secp521r1
     PRIVATE src
@@ -60,7 +62,7 @@ target_include_directories(secp521r1
            $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>)
 set_target_properties(secp521r1 PROPERTIES VERSION "${PROJECT_VERSION}" SOVERSION 0)
 generate_export_header(secp521r1 EXPORT_FILE_NAME include/secp521r1_export.h)
-foreach(target IN ITEMS secp521r1_arithmetic secp521r1)
+foreach(target IN ITEMS secp521r1_arithmetic secp521r1_group secp521r1)
     set_target_properties(${target} PROPERTIES C_VISIBILITY_PRESET hidden)
     target_compile_options(${target} PRIVATE
         $<$<C_COMPILER_ID:GNU,Clang,AppleClang>:-Wall;-Wextra;-Wconversion;-Wshadow;-Wpedantic>)
@@ -91,11 +93,14 @@ endif()
 
 if(BUILD_TESTING)
     find_package(OpenSSL 3.0 REQUIRED COMPONENTS Crypto)
-    foreach(suite IN ITEMS field scalar group hash)
+    foreach(suite IN ITEMS field scalar group hash group_exhaustive)
         add_executable(test_${suite} tests/${suite}.c)
         target_link_libraries(test_${suite} PRIVATE secp521r1_arithmetic OpenSSL::Crypto)
         add_test(NAME secp521r1.${suite} COMMAND test_${suite})
     endforeach()
+    target_link_libraries(test_group PRIVATE secp521r1_group)
+    target_include_directories(test_group_exhaustive PRIVATE tests)
+    target_compile_definitions(test_group_exhaustive PRIVATE SECP521R1_TEST_EXHAUSTIVE)
     if(field_backend STREQUAL "wide")
         add_library(secp521r1_field_reference OBJECT src/field_portable.c)
         target_compile_definitions(secp521r1_field_reference PRIVATE
@@ -118,7 +123,7 @@ if(BUILD_TESTING)
     target_include_directories(test_sign_retry PRIVATE include "${CMAKE_CURRENT_BINARY_DIR}/include")
     target_compile_definitions(test_sign_retry PRIVATE
         SECP521R1_STATIC_DEFINE rfc6979_nonce_generate=test_nonce_generate)
-    target_link_libraries(test_sign_retry PRIVATE secp521r1_arithmetic OpenSSL::Crypto)
+    target_link_libraries(test_sign_retry PRIVATE secp521r1_arithmetic secp521r1_group OpenSSL::Crypto)
     add_test(NAME secp521r1.sign_retry COMMAND test_sign_retry)
     add_executable(test_wycheproof_ecdh tests/wycheproof_ecdh.c)
     target_link_libraries(test_wycheproof_ecdh PRIVATE secp521r1)
@@ -148,7 +153,7 @@ if(BUILD_TESTING)
         target_compile_definitions(secp521r1 PRIVATE SECP521R1_MEMCHECK)
         add_executable(test_ctime tests/ctime.c)
         target_include_directories(test_ctime SYSTEM PRIVATE "${VALGRIND_INCLUDE_DIR}")
-        target_link_libraries(test_ctime PRIVATE secp521r1_arithmetic secp521r1)
+        target_link_libraries(test_ctime PRIVATE secp521r1_arithmetic secp521r1_group secp521r1)
         add_test(NAME secp521r1.ctime COMMAND "${VALGRIND_EXECUTABLE}"
             --tool=memcheck --quiet --track-origins=yes --error-exitcode=1
             $<TARGET_FILE:test_ctime>)

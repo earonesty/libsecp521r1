@@ -118,11 +118,13 @@ jobs:
           -DSECP521R1_BENCHMARKS=ON
       - run: cmake --build build --config ${{ matrix.config }} --parallel
       - run: ctest --test-dir build -C ${{ matrix.config }} --output-on-failure
-      - name: Verify generated generator table
+      - name: Verify generated generator tables
         if: matrix.coverage && matrix.backend == 'wide'
         run: |
           python3 tools/gen-generator-table.py > build/precomputed_generator.inc
           cmp src/precomputed_generator.inc build/precomputed_generator.inc
+          python3 tools/gen-generator-table.py --exhaustive > build/group_order7.inc
+          cmp tests/group_order7.inc build/group_order7.inc
       - name: Check shared-library exports
         if: matrix.shared == 'ON'
         run: |
@@ -154,5 +156,5 @@ jobs:
         if: matrix.coverage
         run: |
           set -o pipefail
-          find build/CMakeFiles/secp521r1.dir build/CMakeFiles/secp521r1_arithmetic.dir \
+          find build/CMakeFiles/secp521r1.dir build/CMakeFiles/secp521r1_arithmetic.dir build/CMakeFiles/secp521r1_group.dir \
             -path '*/src/*.gcno' -exec gcov -b -n {} + | tee -a "$GITHUB_STEP_SUMMARY"
