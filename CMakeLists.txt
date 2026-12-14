@@ -118,6 +118,27 @@ if(BUILD_TESTING)
             target_link_libraries(bench_${comparison} PRIVATE secp521r1 OpenSSL::Crypto)
             add_test(NAME secp521r1.bench_${comparison}_smoke COMMAND bench_${comparison} --check)
         endforeach()
+        if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND NOT SECP521R1_FUZZ_TESTS)
+            include(CMakePushCheckState)
+            cmake_push_check_state(RESET)
+            set(CMAKE_REQUIRED_LIBRARIES "${CMAKE_DL_LIBS}")
+            check_c_source_compiles([=[
+                #define _GNU_SOURCE
+                #include <dlfcn.h>
+                int main(void) {
+                    return dlmopen(LM_ID_NEWLM, "baseline.so", RTLD_NOW | RTLD_LOCAL) == 0;
+                }
+            ]=] SECP521R1_HAVE_DLMOPEN)
+            cmake_pop_check_state()
+            if(SECP521R1_HAVE_DLMOPEN)
+                target_compile_definitions(bench_ecdh PRIVATE SECP521R1_HAVE_DLMOPEN)
+                target_link_libraries(bench_ecdh PRIVATE ${CMAKE_DL_LIBS})
+                if(BUILD_SHARED_LIBS)
+                    add_test(NAME secp521r1.bench_ecdh_baseline_smoke
+                        COMMAND bench_ecdh --baseline $<TARGET_FILE:secp521r1> --check)
+                endif()
+            endif()
+        endif()
     endif()
     if(SECP521R1_TIMING_TESTS OR SECP521R1_FUZZ_TESTS)
         find_package(Python3 REQUIRED COMPONENTS Interpreter)

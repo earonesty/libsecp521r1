@@ -375,20 +375,20 @@ digits fit between those square bounds and `2304B²`, so the
 combined columns fit in 128 bits. BIGNUM tests exercise the largest
 redundant limbs with a zero square and with a zero product.
 
-A same-process Release comparison loaded the prior shared build at
-`f8fd84b` and ran the baseline, fused path, and OpenSSL 3.5.10 EVP
-with the same four key and peer fixtures. On the Ryzen 9 8945HS, twenty
-samples of 400 derivations rotated the operation order on each core.
+The [isolated Release comparison](#openssl-p-521-ecdh-target) loaded
+`f8fd84b` as the reference for the fused path at `a387c2f` and used
+OpenSSL 3.5.10 EVP as the same-curve control. On the Ryzen 9 8945HS,
+twenty samples of 400 derivations rotated the operation order on each core.
 
 | Compiler and core | Raw before (µs) | Raw fused (µs) | Blinded before (µs) | Blinded fused (µs) | OpenSSL EVP (µs) |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| GCC 13.3.0, CPU 2 | 217.5 | 217.5 | 270.6 | 265.3 | 235.6 |
-| GCC 13.3.0, CPU 4 | 210.4 | 214.2 | 266.7 | 259.7 | 227.9 |
-| Clang 18.1.3, CPU 2 | 226.9 | 228.1 | 278.6 | 282.3 | 230.6 |
-| Clang 18.1.3, CPU 4 | 244.8 | 240.0 | 292.8 | 287.0 | 241.4 |
+| GCC 13.3.0, CPU 2 | 204.6 | 199.5 | 250.7 | 244.4 | 219.3 |
+| GCC 13.3.0, CPU 4 | 207.3 | 202.4 | 252.7 | 246.3 | 222.1 |
+| Clang 18.1.3, CPU 2 | 215.2 | 212.8 | 261.8 | 262.7 | 218.6 |
+| Clang 18.1.3, CPU 4 | 215.1 | 214.2 | 262.8 | 261.5 | 219.1 |
 
-The GCC blinded path improved on both cores. The raw and Clang
-comparisons varied by core.
+Paired median changes were 2–3% faster in GCC. Clang changed by at most
+1.1% in these runs.
 
 The table scan now computes one mask per entry and combines every byte of
 the selected entry before storing it. It visits the same addresses for
@@ -639,6 +639,27 @@ with parsed peer keys, including the point validation they perform on
 each call. Six samples rotate the order of unblinded, blinded, and
 OpenSSL EVP operations.
 
+On Linux with glibc, `--baseline` compares two P-521 builds and OpenSSL
+in the same process. Build the reference from a separate checkout using
+the same compiler, Release flags, and field backend.
+
+```sh
+cmake -S /path/to/reference-checkout -B build-reference -DCMAKE_BUILD_TYPE=Release \
+    -DBUILD_SHARED_LIBS=ON -DBUILD_TESTING=OFF -DSECP521R1_FIELD_BACKEND=wide
+cmake --build build-reference --target secp521r1 --parallel
+taskset -c 2 build-ecdh/bench_ecdh --baseline "$PWD/build-reference/libsecp521r1.so" --check
+taskset -c 2 build-ecdh/bench_ecdh --baseline "$PWD/build-reference/libsecp521r1.so" 450
+```
+
+The benchmark loads the reference in an isolated symbol namespace.
+Each revision parses the same SEC 1 peer encodings and initializes its
+own context from the same seed. Before timing, all four library paths
+must match OpenSSL for every fixture. Each operation occupies every
+measurement position four times across 20 samples. The percentage
+change is the median of the individual sample ratios, with negative
+values indicating lower latency. Hosted Linux shared builds exercise
+the loader and output checks in CTest. [Dynamic loader documentation][dlmopen]
+
 ### OpenSSL 3.5 LTS comparison
 
 The [OpenSSL 3.5.10 release][openssl-35] was built from
@@ -684,21 +705,24 @@ also differ in compiler flags and linkage. With 3.5.10, raw ECDH was
 2–4% faster and blinded ECDH was 17–19% slower than default EVP on this
 host. The blinded row includes both scalar and projective blinding.
 
-The wide field split was compared with `ac37b91` on the same host.
-Each run rotated five operations in one process across 20 samples of
-450 operations. The two library revisions used shared Release builds,
-and the same four peer and scalar pairs were checked against the
-optimized OpenSSL 3.5.10 EVP implementation before timing. Each range
-spans the medians from CPU 2 and CPU 4, in microseconds per operation.
+The isolated benchmark compared the wide build at `a394e59` with
+`ac37b91` on the same host. Earlier results for this comparison used
+a shared loader namespace, where the reference's raw wrapper resolved
+the candidate's ECDH entry point. The table replaces those measurements.
+Both revisions used shared Release builds and 20 samples of 450 operations.
+Times are medians in microseconds per operation.
 
-| Compiler | Raw before | Raw with split | Blinded before | Blinded with split | EVP |
+| Compiler and core | Raw reference | Raw current | Blinded reference | Blinded current | EVP |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| GCC 13.3.0 | 197.8–199.5 | 198.2–199.2 | 245.1–248.0 | 245.1–248.1 | 217.1–217.5 |
-| Clang 18.1.3 | 213.6–213.8 | 209.9 | 261.7–263.5 | 256.3–259.6 | 217.3–217.6 |
+| GCC 13.3.0, CPU 2 | 201.7 | 200.6 | 246.8 | 244.1 | 219.5 |
+| GCC 13.3.0, CPU 4 | 200.9 | 199.2 | 246.3 | 247.8 | 218.9 |
+| Clang 18.1.3, CPU 2 | 213.5 | 209.9 | 261.0 | 258.4 | 214.7 |
+| Clang 18.1.3, CPU 4 | 214.3 | 210.5 | 261.2 | 257.4 | 214.1 |
 
-The split improved the Clang ECDH medians and held GCC within measurement
-variation. Raw ECDH was faster than EVP with both compilers. With scalar
-and projective blinding enabled, ECDH was still 13–19% slower than EVP.
+The current wide build was 2–9% faster than EVP in the raw runs. With
+scalar and projective blinding enabled, it was still 11–20% slower than
+EVP. Paired changes between the library revisions ranged from
+2.1% faster to effectively flat.
 
 ## Fixed-base multiplication
 
@@ -1054,6 +1078,7 @@ the nonce callback (GCC 13.3.0, CPU 2, seed 3153, 20,000 samples each).
 [upstream-ecdh]: https://github.com/bitcoin-core/secp256k1/blob/6e2c8bc4ecdc6e71dbe7a368f360d8d453ce435d/include/secp256k1_ecdh.h
 [upstream-odd-table]: https://github.com/bitcoin-core/secp256k1/blob/6e2c8bc4ecdc6e71dbe7a368f360d8d453ce435d/src/ecmult_impl.h#L73-L110
 [openssl-35]: https://github.com/openssl/openssl/releases/tag/openssl-3.5.10
+[dlmopen]: https://man7.org/linux/man-pages/man3/dlopen.3.html
 [upstream-nonce]: https://github.com/bitcoin-core/secp256k1/blob/6e2c8bc4ecdc6e71dbe7a368f360d8d453ce435d/include/secp256k1.h#L682-L712
 [upstream-preallocated-clone]: https://github.com/bitcoin-core/secp256k1/blob/6e2c8bc4ecdc6e71dbe7a368f360d8d453ce435d/include/secp256k1_preallocated.h#L70-L103
 [modinv64]: https://github.com/bitcoin-core/secp256k1/blob/6e2c8bc4ecdc6e71dbe7a368f360d8d453ce435d/src/modinv64_impl.h

@@ -13,6 +13,7 @@
 #include <string.h>
 
 enum { CASES = 4 };
+static const uint8_t benchmark_seed[SECP521R1_CONTEXT_SEED_BYTES] = {1};
 
 static unsigned long comparison_iterations(int argc, char **argv) {
     if (argc == 2 && strcmp(argv[1], "--check") == 0) {
@@ -62,10 +63,16 @@ static int compare_double(const void *a, const void *b) {
     return (x > y) - (x < y);
 }
 
-static void report_samples(const char *name, double samples[], unsigned count) {
+static double median_samples(double samples[], unsigned count) {
     qsort(samples, count, sizeof(samples[0]), compare_double);
+    return (samples[count / 2 - 1] + samples[count / 2]) / 2;
+}
+
+static void report_samples(const char *name, double samples[], unsigned count) {
+    const double median = median_samples(samples, count);
+
     printf("%-21s %13.1f %16.1f %13.1f\n", name, samples[0],
-           (samples[count / 2 - 1] + samples[count / 2]) / 2, samples[count - 1]);
+           median, samples[count - 1]);
 }
 
 static void report_header(unsigned long iterations, unsigned samples) {
@@ -82,15 +89,14 @@ static void benchmark_secret(uint8_t out[SECP521R1_SECKEY_BYTES], unsigned index
     }
 }
 
-static secp521r1_context *benchmark_context(void **storage) {
-    const uint8_t seed[SECP521R1_CONTEXT_SEED_BYTES] = {1};
+static inline secp521r1_context *benchmark_context(void **storage) {
     const size_t size = secp521r1_context_preallocated_size();
     secp521r1_context *context;
 
     *storage = malloc(size);
     check(*storage != NULL);
     context = secp521r1_context_preallocated_create(*storage, size);
-    check(context != NULL && secp521r1_context_randomize(context, seed));
+    check(context != NULL && secp521r1_context_randomize(context, benchmark_seed));
     return context;
 }
 
