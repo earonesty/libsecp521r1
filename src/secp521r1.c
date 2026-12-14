@@ -708,12 +708,22 @@ int secp521r1_ecdsa_sign_recoverable_sha512_with_context(const secp521r1_context
     return ecdsa_sign(context, out, recovery_id, digest, seckey);
 }
 
+static int point_x_matches(const point *p, const uint8_t encoded[FE_BYTES]) {
+    fe x;
+
+    if (!fe_decode(&x, encoded)) {
+        return 0;
+    }
+    fe_mul(&x, &x, &p->z);
+    return (int)fe_equal(&x, &p->x);
+}
+
 int secp521r1_ecdsa_verify_sha512(const secp521r1_ecdsa_signature *signature,
                                   const uint8_t digest[SECP521R1_SHA512_BYTES],
                                   const secp521r1_pubkey *key) {
-    scalar r, s, x, u, v;
+    uint8_t encoded[FE_BYTES];
+    scalar r, s, u, v;
     point q, sum;
-    uint32_t finite;
 
     if (digest == NULL || !signature_load(&r, &s, signature) || scalar_is_high(&s) || !pubkey_load(&q, key)) {
         return 0;
@@ -723,8 +733,17 @@ int secp521r1_ecdsa_verify_sha512(const secp521r1_ecdsa_signature *signature,
     scalar_mul(&u, &u, &s);
     scalar_mul(&v, &r, &s);
     point_mul_double_var(&sum, &u, &q, &v);
-    finite = point_x_scalar(&x, NULL, &sum);
-    return (int)(finite & scalar_equal(&x, &r));
+    if (point_is_infinity(&sum)) {
+        return 0;
+    }
+    /* The affine x is X/Z. Since p < 2n, the only candidates are r
+     * and r+n below p. The latter is tested only after an r mismatch. */
+    scalar_encode(encoded, &r);
+    if (point_x_matches(&sum, encoded)) {
+        return 1;
+    }
+    scalar_encode_plus_order(encoded, &r);
+    return point_x_matches(&sum, encoded);
 }
 
 int secp521r1_ecdsa_recover_sha512(secp521r1_pubkey *out, const secp521r1_ecdsa_signature *signature,

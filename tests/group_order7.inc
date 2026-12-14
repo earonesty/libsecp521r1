@@ -50,3 +50,24 @@ static const generator_affine generator_table[GENERATOR_BLOCKS][GENERATOR_ENTRIE
         }} },
     },
 };
+enum { GENERATOR_WNAF_WIDTH = 3 };
+static const generator_affine generator_odd[1u << (GENERATOR_WNAF_WIDTH - 2)] = {
+    { {{
+            0x6db6db74u, 0xdb6db6dbu, 0xb6db6db6u, 0x6db6db6du, 0xdb6db6dbu, 0xb6db6db6u,
+            0x6db6db6du, 0xdb6db6dbu, 0xb6db6db6u, 0x6db6db6du, 0xdb6db6dbu, 0xb6db6db6u,
+            0x6db6db6du, 0xdb6db6dbu, 0xb6db6db6u, 0x6db6db6du, 0x000000dbu
+        }}, {{
+            0xba6dd719u, 0xf0b88c13u, 0x2909fb5bu, 0x2809de81u, 0xe9411cd9u, 0x9069d40bu,
+            0xe80ff00au, 0xce547c21u, 0x9d5da0f7u, 0x3221c3c1u, 0xe1ba4fb2u, 0xe2b99c06u,
+            0x0e62b2a6u, 0x91411ee2u, 0x23209cf0u, 0x75828ae7u, 0x000001f4u
+        }} },
+    { {{
+            0xdb6db6d7u, 0xb6db6db6u, 0x6db6db6du, 0xdb6db6dbu, 0xb6db6db6u, 0x6db6db6du,
+            0xdb6db6dbu, 0xb6db6db6u, 0x6db6db6du, 0xdb6db6dbu, 0xb6db6db6u, 0x6db6db6du,
+            0xdb6db6dbu, 0xb6db6db6u, 0x6db6db6du, 0xdb6db6dbu, 0x000001b6u
+        }}, {{
+            0xa33d1ecdu, 0x964b656fu, 0xe162a47au, 0x8ab7d356u, 0x8c56d121u, 0xc08d1abau,
+            0x8abfeab8u, 0x6870a582u, 0x2727814au, 0x982d0502u, 0xd7a314edu, 0xd8f77ab3u,
+            0xbdd8ee33u, 0x17017e82u, 0x2ed62696u, 0x4758b934u, 0x0000009bu
+        }} },
+};

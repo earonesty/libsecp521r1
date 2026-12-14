@@ -155,6 +155,28 @@ static void check_mul(const EC_GROUP *group, const EC_POINT *base, const BIGNUM 
     compare(&p, group, expected, ctx);
 }
 
+static void check_joint(const EC_GROUP *group, const EC_POINT *base, const BIGNUM *g, const BIGNUM *k,
+                        EC_POINT *expected, BN_CTX *ctx) {
+    uint8_t bytes[SCALAR_BYTES];
+    scalar generator_value, point_value;
+    const fe scale = {{67}};
+    point p;
+
+    if (EC_POINT_is_at_infinity(group, base)) {
+        p = point_infinity;
+    } else {
+        check_parse(&p, group, base, ctx);
+    }
+    point_rescale(&p, &p, &scale);
+    CHECK(BN_bn2binpad(g, bytes, sizeof(bytes)) == SCALAR_BYTES);
+    CHECK(scalar_decode(&generator_value, bytes));
+    CHECK(BN_bn2binpad(k, bytes, sizeof(bytes)) == SCALAR_BYTES);
+    CHECK(scalar_decode(&point_value, bytes));
+    CHECK(EC_POINT_mul(group, expected, g, base, k, ctx));
+    point_mul_double_var(&p, &generator_value, &p, &point_value);
+    compare(&p, group, expected, ctx);
+}
+
 static void check_generator(const EC_GROUP *group, EC_POINT *expected, BN_CTX *ctx, BIGNUM *k) {
     point fast, portable;
     scalar value;
@@ -189,7 +211,7 @@ int main(void) {
     EC_GROUP *group = EC_GROUP_new_by_curve_name(NID_secp521r1);
     BN_CTX *ctx = BN_CTX_new();
     EC_POINT *a, *b, *expected;
-    BIGNUM *number, *k;
+    BIGNUM *number, *k, *g;
     uint8_t bytes[SCALAR_BYTES];
     uint32_t state = UINT32_C(0x7a1484d9);
     unsigned i;
@@ -202,7 +224,8 @@ int main(void) {
     BN_CTX_start(ctx);
     number = BN_CTX_get(ctx);
     k = BN_CTX_get(ctx);
-    CHECK(k != NULL);
+    g = BN_CTX_get(ctx);
+    CHECK(g != NULL);
 
     check_basic(group, expected, ctx);
     check_invalid();
@@ -213,6 +236,9 @@ int main(void) {
     check_mul(group, EC_GROUP_get0_generator(group), k, expected, ctx);
     CHECK(BN_copy(k, EC_GROUP_get0_order(group)) != NULL && BN_sub_word(k, 1));
     check_mul(group, EC_GROUP_get0_generator(group), k, expected, ctx);
+    check_joint(group, EC_GROUP_get0_generator(group), k, k, expected, ctx);
+    CHECK(EC_POINT_set_to_infinity(group, a));
+    check_joint(group, a, k, k, expected, ctx);
     CHECK(BN_copy(k, BN_value_one()) != NULL && BN_lshift(k, k, 520));
     check_mul(group, EC_GROUP_get0_generator(group), k, expected, ctx);
 
@@ -231,6 +257,10 @@ int main(void) {
         CHECK(EC_POINT_copy(a, b));
         if (i < 32) {
             check_mul(group, a, k, expected, ctx);
+            test_random_bytes(bytes, sizeof(bytes), &state);
+            CHECK(BN_bin2bn(bytes, sizeof(bytes), number) != NULL);
+            CHECK(BN_nnmod(g, number, EC_GROUP_get0_order(group), ctx));
+            check_joint(group, a, g, k, expected, ctx);
         }
     }
 

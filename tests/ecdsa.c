@@ -284,6 +284,28 @@ static void check_recovery_edge_cases(const EC_GROUP *group) {
     CHECK(!secp521r1_ecdsa_recover_sha512(&recovered, &signature, encoded[0] & 1, digest));
     CHECK(memcmp(&recovered, &cleared, sizeof(cleared)) == 0);
 
+    /* With r=s=e=1 and Q=-G, verification also reaches infinity. */
+    CHECK(secp521r1_ec_pubkey_parse(&parsed, encoded, SECP521R1_COMPRESSED_BYTES));
+    CHECK(secp521r1_ec_pubkey_negate(&parsed));
+    memset(compact, 0, SECP521R1_SECKEY_BYTES);
+    compact[SECP521R1_SECKEY_BYTES - 1] = 1;
+    CHECK(secp521r1_ecdsa_signature_parse_compact(&signature, compact));
+    CHECK(!secp521r1_ecdsa_verify_sha512(&signature, digest, &parsed));
+
+    /* When r=s=p-n and e=0, the verification point is Q itself.
+     * Its x=0 must not match the out-of-field candidate r+n=p. */
+    BN_zero(x);
+    CHECK(EC_POINT_set_compressed_coordinates(group, expected, x, 0, NULL));
+    CHECK(EC_POINT_point2oct(group, expected, POINT_CONVERSION_COMPRESSED,
+                             encoded, sizeof(encoded), NULL) == SECP521R1_COMPRESSED_BYTES);
+    CHECK(secp521r1_ec_pubkey_parse(&parsed, encoded, SECP521R1_COMPRESSED_BYTES));
+    CHECK(BN_sub(x, EC_GROUP_get0_field(group), EC_GROUP_get0_order(group)));
+    CHECK(BN_bn2binpad(x, compact, SECP521R1_SECKEY_BYTES) == SECP521R1_SECKEY_BYTES);
+    memcpy(compact + SECP521R1_SECKEY_BYTES, compact, SECP521R1_SECKEY_BYTES);
+    memset(digest, 0, sizeof(digest));
+    CHECK(secp521r1_ecdsa_signature_parse_compact(&signature, compact));
+    CHECK(!secp521r1_ecdsa_verify_sha512(&signature, digest, &parsed));
+
     CHECK(!secp521r1_ecdsa_sign_recoverable_sha512(&signature, NULL, digest, key));
     id = 4;
     CHECK(!secp521r1_ecdsa_sign_recoverable_sha512(&signature, &id, digest, key));

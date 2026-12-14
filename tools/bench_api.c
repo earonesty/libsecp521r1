@@ -7,6 +7,7 @@ typedef struct {
     secp521r1_pubkey key, peer;
     secp521r1_ecdsa_signature signature;
     uint8_t secret[SECP521R1_SECKEY_BYTES], digest[SECP521R1_SHA512_BYTES];
+    int recovery_id;
 } bench_case;
 
 static int create_key(const bench_case *input) {
@@ -23,6 +24,12 @@ static int sign(const bench_case *input) {
 
 static int verify(const bench_case *input) {
     return secp521r1_ecdsa_verify_sha512(&input->signature, input->digest, &input->key);
+}
+
+static int recover(const bench_case *input) {
+    secp521r1_pubkey out;
+
+    return secp521r1_ecdsa_recover_sha512(&out, &input->signature, input->recovery_id, input->digest);
 }
 
 static int ecdh(const bench_case *input) {
@@ -46,6 +53,7 @@ int main(int argc, char **argv) {
         {"Key creation", create_key},
         {"ECDSA sign", sign},
         {"ECDSA verify", verify},
+        {"ECDSA recover", recover},
         {"Raw ECDH", ecdh}
     };
     const unsigned long iterations = bench_iterations(argc, argv, 200ul);
@@ -65,7 +73,8 @@ int main(int argc, char **argv) {
         }
         if (!secp521r1_ec_pubkey_create(&input[c].key, input[c].secret) ||
             !secp521r1_ec_pubkey_create(&input[c].peer, peer_secret) ||
-            !secp521r1_ecdsa_sign_sha512(&input[c].signature, input[c].digest, input[c].secret)) {
+            !secp521r1_ecdsa_sign_recoverable_sha512(&input[c].signature, &input[c].recovery_id,
+                                                    input[c].digest, input[c].secret)) {
             fputs("Benchmark setup failed\n", stderr);
             return EXIT_FAILURE;
         }

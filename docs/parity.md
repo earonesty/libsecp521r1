@@ -192,11 +192,33 @@ provided, including high-S input. Recovery tests compare the identifiers
 with OpenSSL nonce points for RFC 6979 cases, cover both parities of a point
 at `x = n + 1`, and reject out-of-field lifts and infinity.
 
-Verification and recovery share a variable-time, two-bit form of Shamir's
-trick for computing `u*G + v*Q`. The table indices and skipped additions
-depend on public scalars. Secret-key operations continue to use the uniform
-single-scalar multiplication path. Upstream also uses joint multiplication,
-with larger precomputation, wNAF recoding, and a secp256k1 endomorphism.
+Verification and recovery compute `u*G + v*Q` with an interleaved
+windowed non-adjacent form (wNAF). An odd digit selects a signed odd
+multiple and leaves the following window positions zero. Like upstream
+Strauss multiplication, a generated affine table supplies the generator
+multiples and a per-operation table supplies the multiples of the input
+point. P-521 uses width seven for the generator and width five for the
+input point. Both digit streams and the table indices depend on public
+scalars. Signing, key creation and ECDH use the fixed-pattern paths.
+
+Verification matches the projective point `(X:Y:Z)` using `X = r*Z`
+or `X = (r+n)*Z`, after rejecting infinity. Since the field prime
+is less than twice the group order, these are the only affine
+x-coordinates congruent to `r` modulo `n`. The second comparison is
+allowed only when `r+n < p`. Tests cover a matching lifted point,
+an out-of-field lift that would match if reduced modulo `p`, infinity,
+and differential joint multiplication against OpenSSL with full-width
+scalars and independently scaled projective inputs.
+
+GCC 13.3.0 Release builds measured the following CPU-time medians in
+microseconds over five samples of 200 operations on the Ryzen 9 8945HS.
+Both revisions used the same `bench_api` source and CPU affinity.
+The baseline is commit `36fe50a681533aec6748ddd769fa5acf7329d127`.
+
+| Operation | Portable baseline | Portable wNAF | Wide baseline | Wide wNAF |
+| --- | ---: | ---: | ---: | ---: |
+| ECDSA verification | 1,988.1 | 1,663.2 | 1,505.0 | 1,274.2 |
+| ECDSA recovery | 2,033.7 | 1,794.3 | 1,552.1 | 1,379.2 |
 
 ## End-to-end benchmark
 

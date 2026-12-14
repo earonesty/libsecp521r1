@@ -281,35 +281,79 @@ void point_mul_generator(point *out, const scalar *k) {
     point_mul_generator_scaled(out, k, &point_infinity.y);
 }
 
-void point_mul_double_var(point *out, const scalar *g, const point *p, const scalar *k) {
-    uint8_t generator_scalar[SCALAR_BYTES], point_scalar[SCALAR_BYTES];
-    point table[16], acc;
+/* The extra digit accommodates a carry out of the 521-bit representative. */
+enum { WNAF_DIGITS = 522, POINT_WNAF_WIDTH = 5 };
+
+static unsigned scalar_wnaf_var(int8_t digits[WNAF_DIGITS], const scalar *value, unsigned width) {
+    uint8_t encoded[SCALAR_BYTES], little_endian[SCALAR_BYTES + 1] = {0};
+    const unsigned radix = 1u << width;
+    unsigned bit = 0, carry = 0, used = 0;
     unsigned i;
 
-    /* Table index 4*i+j holds i*G + j*p. Both multipliers are public. */
-    table[0] = point_infinity;
-    table[1] = *p;
-    point_double(&table[2], p);
-    point_add(&table[3], &table[2], p);
-    for (i = 4; i < 16; ++i) {
-        point_add(&table[i], &table[i - 4], &point_generator);
+    scalar_encode(encoded, value);
+    for (i = 0; i < SCALAR_BYTES; ++i) {
+        little_endian[i] = encoded[SCALAR_BYTES - 1 - i];
     }
-    scalar_encode(generator_scalar, g);
-    scalar_encode(point_scalar, k);
-    acc = table[(generator_scalar[0] << 2) | point_scalar[0]];
-    for (i = 1; i < SCALAR_BYTES; ++i) {
-        int shift;
+    while (bit < WNAF_DIGITS) {
+        const unsigned byte = bit / 8;
+        const unsigned pair = little_endian[byte] | ((unsigned)little_endian[byte + 1] << 8);
+        const unsigned word = ((pair >> (bit % 8)) & (radix - 1)) + carry;
 
-        for (shift = 6; shift >= 0; shift -= 2) {
-            const unsigned u = ((unsigned)generator_scalar[i] >> shift) & 3u;
-            const unsigned v = ((unsigned)point_scalar[i] >> shift) & 3u;
-            const unsigned digit = (u << 2) | v;
+        /* An even low bit emits zero. An odd window contributes a
+         * centered digit and leaves the following width-1 bits zero. */
+        if ((word & 1u) == 0) {
+            ++bit;
+            continue;
+        }
+        carry = word >> (width - 1);
+        digits[bit] = (int8_t)((int)word - (int)(carry * radix));
+        used = bit + 1;
+        bit += width;
+    }
+    return used;
+}
 
-            point_double(&acc, &acc);
-            point_double(&acc, &acc);
-            if (digit != 0) {
-                point_add(&acc, &acc, &table[digit]);
+static unsigned odd_multiple_index(int digit) {
+    return (unsigned)(digit < 0 ? -digit : digit) >> 1;
+}
+
+void point_mul_double_var(point *out, const scalar *g, const point *p, const scalar *k) {
+    int8_t generator_digits[WNAF_DIGITS] = {0}, point_digits[WNAF_DIGITS] = {0};
+    const unsigned g_bits = scalar_wnaf_var(generator_digits, g, GENERATOR_WNAF_WIDTH);
+    const unsigned p_bits = scalar_wnaf_var(point_digits, k, POINT_WNAF_WIDTH);
+    point odd[1u << (POINT_WNAF_WIDTH - 2)], acc = point_infinity;
+    unsigned bit = g_bits > p_bits ? g_bits : p_bits;
+
+    if (p_bits != 0) {
+        point twice;
+        unsigned i;
+
+        odd[0] = *p;
+        point_double(&twice, p);
+        for (i = 1; i < sizeof(odd) / sizeof(odd[0]); ++i) {
+            point_add(&odd[i], &odd[i - 1], &twice);
+        }
+    }
+    while (bit != 0) {
+        const int g_digit = generator_digits[--bit];
+        const int p_digit = point_digits[bit];
+
+        point_double(&acc, &acc);
+        if (g_digit != 0) {
+            generator_affine term = generator_odd[odd_multiple_index(g_digit)];
+
+            if (g_digit < 0) {
+                fe_negate(&term.y, &term.y);
             }
+            point_add_affine(&acc, &acc, &term);
+        }
+        if (p_digit != 0) {
+            point term = odd[odd_multiple_index(p_digit)];
+
+            if (p_digit < 0) {
+                point_negate(&term, &term);
+            }
+            point_add(&acc, &acc, &term);
         }
     }
     *out = acc;

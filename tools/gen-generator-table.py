@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Generate fixed-base signed comb tables using affine arithmetic."""
+"""Generate fixed-base multiplication tables using affine arithmetic."""
 import argparse
 
 # NIST SP 800-186, section 3.2.1.5.
@@ -85,6 +85,18 @@ def print_comb(generator, order, blocks, teeth_per_block, spacing):
     print("};")
 
 
+def print_odd_multiples(generator, width):
+    print(f"enum {{ GENERATOR_WNAF_WIDTH = {width} }};")
+    print("static const generator_affine generator_odd[1u << (GENERATOR_WNAF_WIDTH - 2)] = {")
+    stride = add(generator, generator)
+    term = generator
+    for _ in range(1 << (width - 2)):
+        assert term is not None
+        print("    { " + format_field(term[0]) + ", " + format_field(term[1]) + " },")
+        term = add(term, stride)
+    print("};")
+
+
 def order7_curve():
     # Kubert's order-7 family in Tate normal form at t=3 has b=18, c=6.
     # Its standard Weierstrass invariants b2, b4 and b6 are -47, 90 and 324.
@@ -118,9 +130,11 @@ def main():
         print(f"    {format_field(generator[1], 4)},")
         print("    {{1}}\n};")
         print_comb(generator, 7, 1, 2, 2)
+        print_odd_multiples(generator, 3)
     else:
         assert N.bit_length() == 521
         print_comb(G, N, BLOCKS, TEETH, SPACING)
+        print_odd_multiples(G, 7)
 
 
 if __name__ == "__main__":
