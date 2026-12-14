@@ -168,25 +168,35 @@ a whole number `B` of window bits, then takes the windows of
 base point when `k` is even. This identity holds over the integers, so
 it also works with the extended, unreduced blinded scalar.
 
-Within each window, the five doublings use the [Jacobian a=-3 formula
-`dbl-2001-b`][jacobian-double] used by OpenSSL. The accumulator is converted
-once before those doublings and once back for the complete homogeneous
-addition. For a finite point, the maps are
-`(X:Y:Z) -> (XZ:YZ²:Z)` and `(X:Y:Z) -> (XZ:Y:Z³)` in their respective
-coordinate systems. At the first conversion, a mask selects
-`(1:1:0)` for infinity. The exhaustive suite checks a full window
-at every point and tested projective scale, including infinity.
+The variable-base accumulator stays in Jacobian coordinates across windows,
+as in OpenSSL. The five doublings per window use the [Jacobian a=-3 formula
+`dbl-2001-b`][jacobian-double]. The [Jacobian `add-1998-cmo-2` formula][jacobian-add]
+uses cached `Z²` and `Z³` for each table point. Each entry also contains its
+double, so masked selection can handle equal inputs. The infinity masks
+take precedence over equality, and the formula yields `Z=0` for inverse
+pairs. The homogeneous-to-Jacobian map is `(X:Y:Z) -> (XZ:YZ²:Z)` for finite
+points, and a mask selects `(1:1:0)` for infinity. The accumulator returns
+through `(X:Y:Z) -> (XZ:Y:Z³)` for the final homogeneous parity correction.
+The exhaustive suite exercises both signs of every pair at four projective
+scales, as well as a full window at every point and scale.
 OpenSSL's signed-window comments identify an equal-point case near the
 group order. Here the blinded path reaches an equal-point addition with
 scalars 45 and 46 and a blinding multiplier of one. Both signed sums are
 `n+46` before the parity correction, so the final window adds `23P` to
-`23P`. The complete addition handles both cases, which are covered by
+`23P`. Masked selection handles both cases, which are covered by
 OpenSSL differential and secret-taint tests.
 
 With the paired benchmark on the same host and core, raw ECDH medians
 went from 1,042–1,117 µs at `2104253` to 806–818 µs after the coordinate
 change. Blinded medians went from 1,275–1,361 µs to 959–985 µs.
 OpenSSL EVP medians across these runs were 277–295 µs.
+That first Jacobian change converted the accumulator around the doublings
+in every window. The current path converts the table at setup and the
+accumulator once at the end.
+Two alternating runs per build on the same core, with six 500-operation
+samples per run, reduced raw medians from 369–381 µs at `80f0fcf` to
+354–359 µs and blinded medians from 459–462 µs to 424–427 µs. OpenSSL EVP
+measured 244–248 µs in the runs with the new Jacobian accumulator.
 
 The doubling formulas also scale field residues by powers of two.
 Since `2^521` is one modulo the field prime, a fixed 521-bit rotation
@@ -623,11 +633,14 @@ and core used 20,000 samples in each context mode. The peak absolute
 t-statistics were 0.85 unblinded and 0.62 blinded for Jacobian windows
 (seed 713), 1.48 and 1.78 for independent reduction (seed 823), and
 1.07 and 1.58 after combining the fold and packing (seed 947). All
-positive controls exceeded the screening threshold.
+positive controls exceeded the screening threshold. The wide-radix
+build at `80f0fcf` screened at 0.74 and 0.70 (seed 1147), and keeping the
+accumulator in Jacobian coordinates screened at 2.15 and 1.60 (seed 1253).
 
 [upstream]: https://github.com/bitcoin-core/secp256k1/tree/6e2c8bc4ecdc6e71dbe7a368f360d8d453ce435d
 [openssl-p521]: https://github.com/openssl/openssl/blob/openssl-3.0.13/crypto/ec/ecp_nistp521.c
 [jacobian-double]: https://www.hyperelliptic.org/EFD/g1p/auto-shortw-jacobian-3.html#doubling-dbl-2001-b
+[jacobian-add]: https://www.hyperelliptic.org/EFD/g1p/auto-shortw-jacobian.html#addition-add-1998-cmo-2
 [bip340]: https://bips.dev/340/
 [bip327]: https://bips.dev/327/
 [bip324]: https://bips.dev/324/#elligatorswift-encoding-of-curve-x-coordinates

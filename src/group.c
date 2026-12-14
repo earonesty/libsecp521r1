@@ -188,40 +188,120 @@ static void jacobian_double(jacobian_point *p) {
     fe_sub(&p->y, &p->y, &gamma);
 }
 
-static void point_double_window(point *p) {
+static void jacobian_from_point(jacobian_point *q, fe *z_squared, const point *p) {
     const uint32_t infinity = point_is_infinity(p);
-    jacobian_point q;
-    fe z_squared;
-    unsigned i;
 
-    /* (X:Y:Z) -> (XZ:YZ^2:Z), with a fixed-time substitution at
-     * infinity. Jacobian (1:1:0) doubles to itself. */
-    q.z = p->z;
-    fe_square(&z_squared, &q.z);
-    fe_mul(&q.x, &p->x, &q.z);
-    fe_mul(&q.y, &p->y, &z_squared);
-    fe_select(&q.x, &q.x, &point_infinity.y, infinity);
-    fe_select(&q.y, &q.y, &point_infinity.y, infinity);
-    for (i = 0; i < SECRET_POINT_WIDTH; ++i) {
-        jacobian_double(&q);
-    }
-    /* (X:Y:Z) -> (XZ:Y:Z^3) for the complete homogeneous addition. */
-    fe_mul(&p->x, &q.x, &q.z);
-    p->y = q.y;
-    fe_square(&z_squared, &q.z);
-    fe_mul(&p->z, &z_squared, &q.z);
-    secure_clear(&z_squared, sizeof(z_squared));
-    secure_clear(&q, sizeof(q));
+    /* (X:Y:Z) -> (XZ:YZ^2:Z), with (1:1:0) for infinity. */
+    q->z = p->z;
+    fe_square(z_squared, &q->z);
+    fe_mul(&q->x, &p->x, &q->z);
+    fe_mul(&q->y, &p->y, z_squared);
+    fe_select(&q->x, &q->x, &point_infinity.y, infinity);
+    fe_select(&q->y, &q->y, &point_infinity.y, infinity);
 }
 
-static void point_select_table(point *out, const point table[SECRET_POINT_ENTRIES], uint32_t digit) {
+static void jacobian_to_point(point *p, const jacobian_point *q) {
+    fe z_squared;
+
+    /* (X:Y:Z) -> (XZ:Y:Z^3), with (0:1:0) for infinity. */
+    fe_mul(&p->x, &q->x, &q->z);
+    p->y = q->y;
+    fe_square(&z_squared, &q->z);
+    fe_mul(&p->z, &z_squared, &q->z);
+    fe_select(&p->y, &p->y, &point_infinity.y, point_is_infinity(p));
+    secure_clear(&z_squared, sizeof(z_squared));
+}
+
+static void jacobian_select(jacobian_point *out, const jacobian_point *a,
+                            const jacobian_point *b, uint32_t use_b) {
+    fe_select(&out->x, &a->x, &b->x, use_b);
+    fe_select(&out->y, &a->y, &b->y, use_b);
+    fe_select(&out->z, &a->z, &b->z, use_b);
+}
+
+static void jacobian_double_window(jacobian_point *p) {
+    unsigned i;
+
+    for (i = 0; i < SECRET_POINT_WIDTH; ++i) {
+        jacobian_double(p);
+    }
+}
+
+typedef struct {
+    jacobian_point p, twice;
+    fe z_squared, z_cubed;
+} jacobian_term;
+
+static void jacobian_fill(jacobian_term *term, const point *p) {
+    jacobian_from_point(&term->p, &term->z_squared, p);
+    term->twice = term->p;
+    jacobian_double(&term->twice);
+    fe_mul(&term->z_cubed, &term->z_squared, &term->p.z);
+}
+
+static void jacobian_sign(jacobian_term *term, uint32_t negate) {
+    fe negative_y;
+
+    fe_negate(&negative_y, &term->p.y);
+    fe_select(&term->p.y, &term->p.y, &negative_y, negate);
+    fe_negate(&negative_y, &term->twice.y);
+    fe_select(&term->twice.y, &term->twice.y, &negative_y, negate);
+    secure_clear(&negative_y, sizeof(negative_y));
+}
+
+static void jacobian_select_table(jacobian_term *out, const jacobian_term table[SECRET_POINT_ENTRIES],
+                                  uint32_t digit) {
     unsigned i;
 
     *out = table[0];
     for (i = 1; i < SECRET_POINT_ENTRIES; ++i) {
         const uint32_t same = point_digit_equal(digit, i);
-        point_select(out, out, &table[i], same);
+
+        jacobian_select(&out->p, &out->p, &table[i].p, same);
+        jacobian_select(&out->twice, &out->twice, &table[i].twice, same);
+        fe_select(&out->z_squared, &out->z_squared, &table[i].z_squared, same);
+        fe_select(&out->z_cubed, &out->z_cubed, &table[i].z_cubed, same);
     }
+}
+
+static void jacobian_add_term(jacobian_point *out, const jacobian_point *a, const jacobian_term *b) {
+    const uint32_t a_infinity = fe_is_zero(&a->z);
+    const uint32_t b_infinity = fe_is_zero(&b->p.z);
+    fe z1z1, u1, s1, h, r, hh, hhh, v;
+    jacobian_point sum;
+    uint32_t equal;
+
+    /* add-1998-cmo-2 with the table entry's Z^2 and Z^3 cached. */
+    fe_square(&z1z1, &a->z);
+    fe_mul(&u1, &a->x, &b->z_squared);
+    fe_mul(&h, &b->p.x, &z1z1);
+    fe_sub(&h, &h, &u1);
+    fe_mul(&s1, &a->y, &b->z_cubed);
+    fe_mul(&r, &z1z1, &a->z);
+    fe_mul(&r, &r, &b->p.y);
+    fe_sub(&r, &r, &s1);
+    equal = fe_is_zero(&h) & fe_is_zero(&r);
+
+    fe_square(&hh, &h);
+    fe_mul(&hhh, &h, &hh);
+    fe_mul(&v, &u1, &hh);
+    fe_square(&sum.x, &r);
+    fe_sub(&sum.x, &sum.x, &hhh);
+    fe_scale_pow2(&sum.y, &v, 1);
+    fe_sub(&sum.x, &sum.x, &sum.y);
+    fe_sub(&sum.y, &v, &sum.x);
+    fe_mul(&sum.y, &r, &sum.y);
+    fe_mul(&s1, &s1, &hhh);
+    fe_sub(&sum.y, &sum.y, &s1);
+    fe_mul(&sum.z, &a->z, &b->p.z);
+    fe_mul(&sum.z, &sum.z, &h);
+
+    /* Equal finite inputs use the selected precomputed double. The
+     * infinity masks take precedence over equality. Inverse inputs
+     * already give Z=0 in the formula. */
+    jacobian_select(&sum, &sum, &b->twice, equal);
+    jacobian_select(&sum, &sum, a, b_infinity);
+    jacobian_select(out, &sum, &b->p, a_infinity);
 }
 
 static uint32_t secret_point_window(const uint8_t *encoded, unsigned length, unsigned bit) {
@@ -239,14 +319,16 @@ static void point_mul_encoded(point *out, const point *p, const uint8_t *encoded
     /* Both scalar encodings use one bit of the first byte. */
     const unsigned bits = 8u * length - 7u;
     const unsigned windows = (bits + SECRET_POINT_WIDTH - 1) / SECRET_POINT_WIDTH;
-    point table[SECRET_POINT_ENTRIES], acc = point_infinity, selected, twice, correction;
-    fe negative_y;
+    jacobian_term table[SECRET_POINT_ENTRIES], selected;
+    jacobian_point acc = {{{1}}, {{1}}, {{0}}};
+    point term = *p, twice, correction, homogeneous;
     unsigned i, row;
 
-    table[0] = *p;
+    jacobian_fill(&table[0], p);
     point_double(&twice, p);
     for (i = 1; i < SECRET_POINT_ENTRIES; ++i) {
-        point_add(&table[i], &table[i - 1], &twice);
+        point_add(&term, &term, &twice);
+        jacobian_fill(&table[i], &term);
     }
     /* For B bits rounded to whole windows, split floor(k/2)+2^(B-1)
      * into digits d. The signed digits 2d-31 reconstruct k if it is
@@ -259,24 +341,25 @@ static void point_mul_encoded(point *out, const point *p, const uint8_t *encoded
         const uint32_t negate = (digit >> (SECRET_POINT_WIDTH - 1)) ^ 1u;
         const uint32_t index = (digit ^ (0u - negate)) & (SECRET_POINT_ENTRIES - 1u);
 
-        point_select_table(&selected, table, index);
-        fe_negate(&negative_y, &selected.y);
-        fe_select(&selected.y, &selected.y, &negative_y, negate);
+        jacobian_select_table(&selected, table, index);
+        jacobian_sign(&selected, negate);
         if (row == windows) {
-            acc = selected;
+            acc = selected.p;
         } else {
-            point_double_window(&acc);
-            point_add(&acc, &acc, &selected);
+            jacobian_double_window(&acc);
+            jacobian_add_term(&acc, &acc, &selected);
         }
     }
     point_negate(&correction, p);
     point_select(&correction, &correction, &point_infinity, encoded[length - 1] & 1u);
-    point_add(out, &acc, &correction);
+    jacobian_to_point(&homogeneous, &acc);
+    point_add(out, &homogeneous, &correction);
     secure_clear(&acc, sizeof(acc));
     secure_clear(&selected, sizeof(selected));
+    secure_clear(&term, sizeof(term));
     secure_clear(&twice, sizeof(twice));
-    secure_clear(&negative_y, sizeof(negative_y));
     secure_clear(&correction, sizeof(correction));
+    secure_clear(&homogeneous, sizeof(homogeneous));
     secure_clear(table, sizeof(table));
 }
 

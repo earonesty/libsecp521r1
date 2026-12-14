@@ -95,11 +95,14 @@ static void check_addition(const point subgroup[EXHAUSTIVE_ORDER]) {
         for (l = 0; l < sizeof(scales) / sizeof(scales[0]); ++l) {
             const point *left = &scaled[i][l];
             point result = *left;
+            jacobian_point jacobian;
+            fe z_squared;
 
             point_double(&result, &result);
             check_point(&result, &subgroup[(2 * i) % EXHAUSTIVE_ORDER]);
-            result = *left;
-            point_double_window(&result);
+            jacobian_from_point(&jacobian, &z_squared, left);
+            jacobian_double_window(&jacobian);
+            jacobian_to_point(&result, &jacobian);
             check_point(&result, &subgroup[(i << SECRET_POINT_WIDTH) % EXHAUSTIVE_ORDER]);
             point_negate(&result, left);
             check_point(&result, &subgroup[(EXHAUSTIVE_ORDER - i) % EXHAUSTIVE_ORDER]);
@@ -108,6 +111,7 @@ static void check_addition(const point subgroup[EXHAUSTIVE_ORDER]) {
 
                 for (r = 0; r < sizeof(scales) / sizeof(scales[0]); ++r) {
                     const point *right = &scaled[j][r];
+                    jacobian_term term;
 
                     result = *left;
                     point_add(&result, &result, right);
@@ -115,6 +119,16 @@ static void check_addition(const point subgroup[EXHAUSTIVE_ORDER]) {
                     result = *right;
                     point_add(&result, left, &result);
                     check_point(&result, expected);
+                    jacobian_from_point(&jacobian, &z_squared, left);
+                    jacobian_fill(&term, right);
+                    jacobian_add_term(&jacobian, &jacobian, &term);
+                    jacobian_to_point(&result, &jacobian);
+                    check_point(&result, expected);
+                    jacobian_from_point(&jacobian, &z_squared, left);
+                    jacobian_sign(&term, 1);
+                    jacobian_add_term(&jacobian, &jacobian, &term);
+                    jacobian_to_point(&result, &jacobian);
+                    check_point(&result, &subgroup[(i + EXHAUSTIVE_ORDER - j) % EXHAUSTIVE_ORDER]);
                 }
                 if (j != 0) {
                     const generator_affine right = {subgroup[j].x, subgroup[j].y};
