@@ -204,6 +204,9 @@ field differential test includes `(p - 2)(p - 2^520)`, whose second fold
 spills before yielding one. On the same paired benchmark, this brought raw
 medians from 647–655 µs to 567–574 µs and blinded medians from 784–797 µs to
 683–685 µs. OpenSSL EVP measured 245–249 µs in the corresponding runs.
+Combining the second carry fold with packing further reduced raw medians
+from 561–566 µs to 537–539 µs and blinded medians from 678–698 µs to
+647–661 µs. OpenSSL EVP measured 247–249 µs with the combined pass.
 
 Memcheck covers table selection, point arithmetic and affine conversion
 with secret scalar and coordinate inputs. OpenSSL differential tests cover
@@ -603,6 +606,13 @@ A second GCC wide screen at `9922c7c` used CPU 2, seed 602, and 20,000
 samples per operation and context mode. All eight operation traces were
 below the threshold, with a maximum absolute t-statistic of 1.70.
 The positive controls all reached the threshold.
+
+After the variable-base changes, GCC wide ECDH screens on the same host
+and core used 20,000 samples in each context mode. The peak absolute
+t-statistics were 0.85 unblinded and 0.62 blinded for Jacobian windows
+(seed 713), 1.48 and 1.78 for independent reduction (seed 823), and
+1.07 and 1.58 after combining the fold and packing (seed 947). All
+positive controls exceeded the screening threshold.
 
 [upstream]: https://github.com/bitcoin-core/secp256k1/tree/6e2c8bc4ecdc6e71dbe7a368f360d8d453ce435d
 [openssl-p521]: https://github.com/openssl/openssl/blob/openssl-3.0.13/crypto/ec/ecp_nistp521.c

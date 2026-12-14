@@ -2,7 +2,9 @@
 
 __extension__ typedef unsigned __int128 uint128;
 
-enum { WIDE_LIMBS = 9, WIDE_BITS = 58, WIDE_TOP_BITS = 57, PACK_SHIFT = 64 - WIDE_BITS };
+enum { WIDE_LIMBS = 9, WIDE_BITS = 58, WIDE_TOP_BITS = 57, PACK_SHIFT = 64 - WIDE_BITS,
+       PACKED_TOP_BITS = WIDE_TOP_BITS - (WIDE_LIMBS - 1) * PACK_SHIFT,
+       PACKED_TOP_MASK = (1u << PACKED_TOP_BITS) - 1u };
 static const uint64_t mask_limb = (UINT64_C(1) << WIDE_BITS) - 1;
 static const uint64_t mask_top = (UINT64_C(1) << WIDE_TOP_BITS) - 1;
 
@@ -44,23 +46,24 @@ void fe_add(fe *out, const fe *a, const fe *b) {
         carry >>= 64;
     }
     top = a->limb[FE_LIMBS - 1] + b->limb[FE_LIMBS - 1] + (uint32_t)carry;
-    carry = top >> 9;
+    carry = top >> PACKED_TOP_BITS;
     for (i = 0; i < WIDE_LIMBS - 1; ++i) {
         carry += words[i];
         words[i] = (uint64_t)carry;
         all_ones &= words[i];
         carry >>= 64;
     }
-    top = (top & 511u) + (uint32_t)carry;
+    top = (top & PACKED_TOP_MASK) + (uint32_t)carry;
 
-    keep = ~limbs_mask((uint32_t)(all_ones == UINT64_MAX) & (uint32_t)(top == 511u));
+    keep = ~limbs_mask((uint32_t)(all_ones == UINT64_MAX) & (uint32_t)(top == PACKED_TOP_MASK));
     for (i = 0; i < WIDE_LIMBS - 1; ++i) {
         write_field_word(out, i, words[i] & (((uint64_t)keep << 32) | keep));
     }
     out->limb[FE_LIMBS - 1] = top & keep;
 }
 
-static uint64_t fold_wide(uint64_t value[WIDE_LIMBS], uint64_t carry) {
+static uint64_t normalize_wide(uint64_t value[WIDE_LIMBS]) {
+    uint64_t carry = 0;
     unsigned i;
 
     for (i = 0; i < WIDE_LIMBS - 1; ++i) {
@@ -74,8 +77,9 @@ static uint64_t fold_wide(uint64_t value[WIDE_LIMBS], uint64_t carry) {
 }
 
 static void reduce_wide(fe *out, const uint128 columns[WIDE_LIMBS]) {
-    uint64_t value[WIDE_LIMBS];
-    uint64_t all_ones = mask_limb, carry;
+    uint64_t value[WIDE_LIMBS], packed[WIDE_LIMBS - 1];
+    uint64_t all_ones = UINT64_MAX, carry;
+    uint32_t top;
     uint32_t keep;
     unsigned i;
 
@@ -90,26 +94,28 @@ static void reduce_wide(fe *out, const uint128 columns[WIDE_LIMBS]) {
             ((uint64_t)(columns[i - 1] >> WIDE_BITS) & mask_limb) +
             (uint64_t)(columns[i - 2] >> (2 * WIDE_BITS));
     }
-    /* A column fits in 121 bits, so its third digit is at most 31.
-     * The carry from the first fold is at most four. If the second
-     * fold spills, its remainder is smaller than that carry. */
-    carry = fold_wide(value, 0);
-    carry = fold_wide(value, carry);
-    value[0] += carry;
-
-    for (i = 0; i < WIDE_LIMBS - 1; ++i) {
-        all_ones &= value[i];
-    }
-    all_ones &= value[WIDE_LIMBS - 1] | (mask_limb ^ mask_top);
-    keep = ~limbs_mask((uint32_t)(all_ones == mask_limb));
+    /* Each column fits in 121 bits, so its third digit is at most 31.
+     * Normalizing these digits yields a carry of at most four. Add
+     * that carry as the normalized digits are packed. */
+    carry = normalize_wide(value);
 
     for (i = 0; i < WIDE_LIMBS - 1; ++i) {
         const unsigned shift = i * PACK_SHIFT;
         const uint64_t word = (value[i] >> shift) | (value[i + 1] << (WIDE_BITS - shift));
 
-        write_field_word(out, i, word & (((uint64_t)keep << 32) | keep));
+        packed[i] = word + carry;
+        carry = (uint64_t)(packed[i] < carry);
+        all_ones &= packed[i];
     }
-    out->limb[FE_LIMBS - 1] = (uint32_t)(value[WIDE_LIMBS - 1] >> ((WIDE_LIMBS - 1) * PACK_SHIFT)) & keep;
+    top = (uint32_t)(value[WIDE_LIMBS - 1] >> ((WIDE_LIMBS - 1) * PACK_SHIFT)) + (uint32_t)carry;
+    /* A spill leaves a remainder below four. Correct it in the low
+     * word. The modulus test only needs the words before this fixup. */
+    packed[0] += top >> PACKED_TOP_BITS;
+    keep = ~limbs_mask((uint32_t)(all_ones == UINT64_MAX) & (uint32_t)(top == PACKED_TOP_MASK));
+    for (i = 0; i < WIDE_LIMBS - 1; ++i) {
+        write_field_word(out, i, packed[i] & (((uint64_t)keep << 32) | keep));
+    }
+    out->limb[FE_LIMBS - 1] = (top & PACKED_TOP_MASK) & keep;
 }
 
 #include "field_wide_columns.inc"
