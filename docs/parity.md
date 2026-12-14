@@ -513,6 +513,51 @@ with parsed peer keys, including the point validation they perform on
 each call. Six samples rotate the order of unblinded, blinded, and
 OpenSSL EVP operations.
 
+### OpenSSL 3.5 LTS comparison
+
+The [OpenSSL 3.5.10 release][openssl-35] was built from
+`938b2b47eb2a7c2d12fd0f23aa14b560249883ca` with GCC 13.3.0 using
+`-O3` and its optimized P-521 method. To reproduce on Linux x86-64,
+build it in a separate directory and link the paired benchmarks against
+that installation.
+
+```sh
+scratch=$(mktemp -d)
+git clone --depth 1 --branch openssl-3.5.10 https://github.com/openssl/openssl.git "$scratch/src"
+mkdir "$scratch/build"
+(
+    cd "$scratch/build"
+    "$scratch/src/Configure" linux-x86_64 enable-ec_nistp_64_gcc_128 \
+        no-shared no-tests no-docs --prefix="$scratch/install"
+    make -j8 build_libs
+    make install_dev
+)
+cmake -S . -B "$scratch/p521" -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON \
+    -DSECP521R1_BENCHMARKS=ON -DOPENSSL_ROOT_DIR="$scratch/install" \
+    -DOPENSSL_USE_STATIC_LIBS=ON
+cmake --build "$scratch/p521" --parallel
+ctest --test-dir "$scratch/p521" --output-on-failure
+taskset -c 2 "$scratch/p521/bench_ecdh" 700
+taskset -c 2 "$scratch/p521/bench_ecdsa" 500
+```
+
+At `e664361` the wide build passed all 15 enabled CTest entries linked
+against OpenSSL 3.5.10. Each entry below spans two medians on CPU 2 of
+the Ryzen 9 8945HS with GCC 13.3.0 Release. ECDH uses six samples of
+700 operations per run and ECDSA uses ten samples of 500.
+
+| Operation | libsecp521r1 (µs) | libsecp521r1 blinded (µs) | OpenSSL 3.5.10 EVP (µs) |
+| --- | ---: | ---: | ---: |
+| ECDH | 212.7–213.9 | 259.2–260.7 | 218.9–221.0 |
+| ECDSA sign | 108.4–108.8 | 110.6–110.9 | 191.2–193.8 |
+| ECDSA verify | 215.6–216.4 | | 361.6–365.5 |
+
+The system OpenSSL 3.0.13 EVP comparator measured 244.9–246.1 µs for
+ECDH when alternated with the 3.5.10 build. The two OpenSSL packages
+also differ in compiler flags and linkage. With 3.5.10, raw ECDH was
+2–4% faster and blinded ECDH was 17–19% slower than default EVP on this
+host. The blinded row includes both scalar and projective blinding.
+
 ## Fixed-base multiplication
 
 Key creation and signing use a signed comb with four blocks, six teeth, and
@@ -845,6 +890,7 @@ for ECDH on CPU 2 (seed 2153, 20,000 samples each).
 
 [upstream]: https://github.com/bitcoin-core/secp256k1/tree/6e2c8bc4ecdc6e71dbe7a368f360d8d453ce435d
 [upstream-odd-table]: https://github.com/bitcoin-core/secp256k1/blob/6e2c8bc4ecdc6e71dbe7a368f360d8d453ce435d/src/ecmult_impl.h#L73-L110
+[openssl-35]: https://github.com/openssl/openssl/releases/tag/openssl-3.5.10
 [modinv64]: https://github.com/bitcoin-core/secp256k1/blob/6e2c8bc4ecdc6e71dbe7a368f360d8d453ce435d/src/modinv64_impl.h
 [modinv32]: https://github.com/bitcoin-core/secp256k1/blob/6e2c8bc4ecdc6e71dbe7a368f360d8d453ce435d/src/modinv32_impl.h
 [safegcd]: https://troll.iis.sinica.edu.tw/by-publ/recent/safegcd.pdf#page=27
