@@ -6,9 +6,8 @@ Include the affected commit, compiler and flags, platform, observed behavior,
 and a test case with synthetic data when available. Use synthetic keys in
 timing traces and attachments.
 
-The library is under development. The [parity checklist](docs/parity.md)
-tracks the evidence required for release, including validation of secret-data
-handling and platform-specific timing.
+The [engineering and verification notes](docs/parity.md) document
+secret-data checks, platform-specific timing, and the configurations tested.
 
 ## Secret inputs and outputs
 
