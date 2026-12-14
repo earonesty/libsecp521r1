@@ -288,12 +288,16 @@ infinity on that subgroup. The suite checks every table entry and its
 double, both signs and both addition modes for every pair at four
 scales, and a full window at every point and scale.
 
-OpenSSL's signed-window comments identify an equal-point case near the
-group order. Here the blinded path reaches an equal-point addition with
-scalars 45 and 46 and a blinding multiplier of one. Both signed sums are
-`n+46` before the parity correction, so the final window adds `23P` to
-`23P`. Masked selection handles both cases, which are covered by
-OpenSSL differential and secret-taint tests.
+The pinned libsecp256k1 [constant-time multiplication tests][upstream-ecmult-const]
+cover scalar edges and random points. [OpenSSL's P-521 signed-window
+comments][openssl-p521] identify an equal-point case near the group order.
+A signed prefix of `n+46` adds `23P` to `23P`, while a prefix of `n`
+adds opposite points and reaches infinity. The group test places both
+prefixes at each of the 26 blinded windows that can reach the order. It
+checks both scalar parities against OpenSSL, for 104 cases covering the
+exceptional additions and the final parity correction. For earlier
+cancellation cases it also checks that the remaining windows recover
+from an infinity accumulator.
 
 The early windows can omit the double from the table scan and skip
 exception masks. After the first digit, the accumulator coefficient
@@ -310,7 +314,8 @@ subgroup uses a different order.
 The blinded differential suite also constructs the signed integer
 `(n+46)*2^125+1` using blinding multiplier `2^125`. This reaches
 the equal-point case with 25 windows remaining. Moving the cutoff one
-window later made this test fail against OpenSSL.
+window later made this test fail against OpenSSL. Skipping exception
+handling with 13 windows remaining also made the expanded suite fail.
 
 On the same Ryzen host and CPU 2 with GCC 13.3.0 Release, two alternating
 runs per build of six 1,000-operation samples measured raw medians of
@@ -1134,6 +1139,7 @@ blinded for ECDH (GCC 13.3.0, CPU 2, seed 3253, 20,000 samples each).
 [upstream-pubkey-order]: https://github.com/bitcoin-core/secp256k1/blob/6e2c8bc4ecdc6e71dbe7a368f360d8d453ce435d/include/secp256k1.h#L493-L520
 [upstream-ecdh]: https://github.com/bitcoin-core/secp256k1/blob/6e2c8bc4ecdc6e71dbe7a368f360d8d453ce435d/include/secp256k1_ecdh.h
 [upstream-odd-table]: https://github.com/bitcoin-core/secp256k1/blob/6e2c8bc4ecdc6e71dbe7a368f360d8d453ce435d/src/ecmult_impl.h#L73-L110
+[upstream-ecmult-const]: https://github.com/bitcoin-core/secp256k1/blob/6e2c8bc4ecdc6e71dbe7a368f360d8d453ce435d/src/tests.c#L4934-L4941
 [openssl-35]: https://github.com/openssl/openssl/releases/tag/openssl-3.5.10
 [dlmopen]: https://man7.org/linux/man-pages/man3/dlopen.3.html
 [upstream-nonce]: https://github.com/bitcoin-core/secp256k1/blob/6e2c8bc4ecdc6e71dbe7a368f360d8d453ce435d/include/secp256k1.h#L682-L712
