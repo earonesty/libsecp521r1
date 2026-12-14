@@ -97,5 +97,5 @@ perform secret operations with private keys and randomized contexts.
 The [context documentation](docs/parity.md#context-blinding) covers seeding
 and storage.
 
-See [the parity checklist](docs/parity.md) for the upstream pin, reference
-commands, and evidence required for a release.
+See [the engineering and verification checklist](docs/parity.md) for
+design references, benchmark commands, and P-521 release evidence.

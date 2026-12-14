@@ -1,12 +1,12 @@
-# libsecp256k1 parity checklist
+# P-521 engineering and verification checklist
 
-Compare changes with [libsecp256k1 v0.8.0][upstream], commit
-`6e2c8bc4ecdc6e71dbe7a368f360d8d453ce435d`. The authority for the P-521 curve
-is [NIST SP 800-186][curve]. P-521 ECDSA follows [FIPS 186-5][ecdsa].
-Record the relevant upstream implementation and tests, the P-521 equivalents,
-and links to the runs or reports when closing each item. Use the same criteria
-when reviewing subsequent changes to that part of the library. Push each
-verified increment to GitHub and check the hosted CI result.
+[Libsecp256k1 v0.8.0][upstream] provides examples of API design, testing,
+and arithmetic techniques. Links to its source identify the specific
+code discussed. The [P-521 curve parameters][curve] come from NIST SP
+800-186, and P-521 ECDSA follows [FIPS 186-5][ecdsa]. Release evidence
+comes from P-521 tests, coverage, side-channel checks, and same-curve
+benchmarks. Record runs or reports when reviewing changes and verify
+the hosted CI result for each published increment.
 
 | Area | Upstream reference | P-521 acceptance evidence |
 | --- | --- | --- |
@@ -31,33 +31,7 @@ representative, keypairs, and additive tweaks with a 66-byte field encoding.
 | [ElligatorSwift][bip324] | The BIP 324 map and inverse use the secp256k1 curve equation and field, and transport sends two 32-byte components. | A P-521 point encoding with similar distribution needs a curve-specific construction, proofs of the encoding properties, and a wire protocol. |
 | [Silent Payments][bip352] | BIP 352 derives shared secrets from eligible Bitcoin transaction inputs and derives outputs spendable through secp256k1 Taproot keys. | The P-521 library provides point operations and raw ECDH for other protocols. A payment protocol using P-521 would require its own transaction and address specification. |
 
-## Run the upstream reference
-
-Create a clean checkout of the upstream tag, then configure, test, and benchmark
-it from this repository. Set `JOBS` to change build and test parallelism.
-CMake 3.22 or newer and a C compiler are required. Upstream automatically
-enables its constant-time test build when the Valgrind development headers are
-available. Run the resulting test executable with Memcheck to detect tainted
-branches and memory access.
-
-```sh
-git clone --branch v0.8.0 --depth 1 https://github.com/bitcoin-core/secp256k1.git /tmp/secp256k1-v0.8.0
-tools/check-upstream.sh /tmp/secp256k1-v0.8.0 /tmp/secp256k1-v0.8.0-build
-```
-
-The Linux wide GCC release job uses the same script with `--ci` to run
-the upstream tests, examples, exhaustive checks, and Memcheck without
-collecting timings. It fetches the exact commit reported by
-`tools/check-upstream.sh --revision`.
-
-## Initial baseline
-
-The upstream GCC 13.3.0 release build on an AMD Ryzen 9 8945HS (x86-64 Linux)
-passed 235 CTest entries, including both verification modes, the exhaustive
-suite and six examples. The same run averaged 13.0 μs for key generation,
-17.9 μs for signing, 30.6 μs for verification, 29.1 μs for ECDH and 31.5 μs for
-public-key recovery. A separate release build with all modules enabled also
-passed upstream's `ctime_tests` under Valgrind 3.22.
+## Initial P-521 baseline
 
 On this host the initial P-521 field suite matched OpenSSL 3.0.13 BIGNUM for
 10,081 input pairs. GCC coverage recorded 56 of 56 lines and 26 of 26 branch
@@ -611,7 +585,6 @@ source. OpenSSL 3.0.13 used its own P-521 speed harness and signing mode.
 
 Joint multiplication reduced median verification time by 40% on this host.
 The OpenSSL results establish the remaining same-curve performance gap.
-The pinned libsecp256k1 timings above are a reference from a different curve.
 
 ### Paired OpenSSL ECDSA benchmark
 
@@ -648,9 +621,7 @@ sample ran 500 operations. Medians are in microseconds per operation.
 The variable-base ECDH target is to meet or beat optimized OpenSSL P-521
 EVP on the same hardware. Report unblinded and blinded P-521 results
 separately and use the blinded result when judging the protected path.
-The secp256k1 timings above describe a different curve and provide
-engineering context. Build the paired benchmark with OpenSSL 3
-development headers.
+Build the paired benchmark with OpenSSL 3 development headers.
 
 ```sh
 cmake -S . -B build-ecdh -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON -DSECP521R1_BENCHMARKS=ON
