@@ -46,6 +46,11 @@ To also check whether the compiled arithmetic operations branch or address memor
 based on secret operands, install Valgrind with its development headers and add
 `-DSECP521R1_CTIME_TESTS=ON` to the CMake configuration command.
 
+The [timing checks](docs/parity.md#statistical-timing) collect and analyze
+fixed-versus-random traces for signing, ECDH, key creation, and keypair tweaks.
+See the [security policy](SECURITY.md) for secret input handling and private
+reporting.
+
 With Clang, its libFuzzer and sanitizer runtimes, and Python 3, use a separate
 build directory to run the encoding fuzzer under AddressSanitizer and
 UndefinedBehaviorSanitizer.

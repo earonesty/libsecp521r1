@@ -452,10 +452,49 @@ validated peer point and adds a random multiple of the group order to the
 private scalar. This preserves the result because P-521 has cofactor one.
 
 Unseeded and context-free APIs retain the fixed-pattern multiplication
-paths. The randomized paths add masking for these operations. The
-project has yet to perform physical side-channel measurements. Memcheck
+paths. The randomized paths add masking for these operations. Memcheck
 covers tainted seeds and private keys, and integration tests verify that
 outputs match across contexts, reseeding, resets, and context-free calls.
+
+## Statistical timing
+
+Build a Release collector and run it on a quiet machine with fixed CPU
+affinity where available. The example uses Linux `taskset` and assumes
+CPU 2 is available. On macOS and Windows run the same Python command without
+the affinity wrapper. With a multi-configuration generator, add
+`--config Release` to the build command and use the collector in the Release
+subdirectory.
+
+```sh
+cmake -S . -B build-timing -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF -DSECP521R1_TIMING_TESTS=ON
+cmake --build build-timing --parallel
+taskset -c 2 python3 tools/check-timing.py run build-timing/timing_samples ecdh --blinded --samples 20000 --seed 521 --output ecdh-blinded.csv
+python3 tools/check-timing.py analyze ecdh-blinded.csv
+```
+
+The collector shuffles balanced classes, a fixed valid secret scalar and
+independently generated synthetic scalars. It discards 64 warm-up
+measurements. Keypair setup, key generation for the input classes,
+validation, and trace I/O occur outside the timed interval. The collector
+supports `keygen`, `sign`, `ecdh`, and `keypair-tweak`, with an unblinded
+or a consistently seeded blinded context. The raw trace records the
+backend, compiler, build configuration, seed, clock, and tick frequency.
+
+The runner uses [fixed-versus-random Welch tests][dudect] on all measurements
+and on class-independent pooled limits at the 99th, 95th, and 90th
+percentiles. A synthetic control runs first to check that the setup can
+distinguish deliberately different workloads. The runner reports an
+absolute t-statistic of at least five as a signal for investigation
+and exits with status 1. A result below the threshold exits with status 0.
+Setup, trace and calibration errors exit with status 2.
+
+Record the processor, toolchain flags, core affinity, operation, context
+mode, seed, sample count and raw trace when comparing runs. Repeat under
+controlled conditions and use multiple seeds. The result applies to those
+measurements, and the synthetic control checks detection of a large
+timing difference. Hosted CI exercises the collector and deterministic
+statistics, where scheduling and hardware noise can vary between runs.
+Power and electromagnetic measurements remain pending.
 
 [upstream]: https://github.com/bitcoin-core/secp256k1/tree/6e2c8bc4ecdc6e71dbe7a368f360d8d453ce435d
 [bip340]: https://bips.dev/340/
@@ -463,6 +502,7 @@ outputs match across contexts, reseeding, resets, and context-free calls.
 [bip324]: https://bips.dev/324/#elligatorswift-encoding-of-curve-x-coordinates
 [bip352]: https://bips.dev/352/
 [kubert]: https://personal.math.ubc.ca/~bennett/torsineq.pdf#page=3
+[dudect]: https://eprint.iacr.org/2016/1123
 [curve]: https://csrc.nist.gov/pubs/sp/800/186/final
 [folding]: https://nvlpubs.nist.gov/nistpubs/SpecialPublications/NIST.SP.800-186.pdf#page=65
 [ecdsa]: https://csrc.nist.gov/pubs/fips/186-5/final

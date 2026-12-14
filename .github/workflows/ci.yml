@@ -112,6 +112,7 @@ jobs:
       - run: >-
           cmake -S . -B build -DCMAKE_BUILD_TYPE=${{ matrix.config }}
           -DSECP521R1_CTIME_TESTS=${{ matrix.ctime || 'OFF' }}
+          -DSECP521R1_TIMING_TESTS=${{ matrix.config == 'Release' && 'ON' || 'OFF' }}
           -DSECP521R1_FUZZ_TESTS=${{ matrix.fuzz || 'OFF' }}
           -DBUILD_SHARED_LIBS=${{ matrix.shared || 'OFF' }}
           -DSECP521R1_FIELD_BACKEND=${{ matrix.backend }}

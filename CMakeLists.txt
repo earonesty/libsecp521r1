@@ -8,6 +8,7 @@ include(CMakePackageConfigHelpers)
 include(CheckCSourceCompiles)
 option(BUILD_SHARED_LIBS "Build shared libraries" OFF)
 option(SECP521R1_CTIME_TESTS "Run secret-data checks under Valgrind Memcheck" OFF)
+option(SECP521R1_TIMING_TESTS "Build the statistical timing sample collector" OFF)
 option(SECP521R1_BENCHMARKS "Build standalone benchmarks" OFF)
 option(SECP521R1_FUZZ_TESTS "Build and run Clang libFuzzer tests with ASan and UBSan" OFF)
 set(CMAKE_C_STANDARD 99)
@@ -93,8 +94,20 @@ if(SECP521R1_BENCHMARKS)
     target_link_libraries(bench_api PRIVATE secp521r1)
 endif()
 
+if(SECP521R1_TIMING_TESTS)
+    add_executable(timing_samples tools/timing_samples.c)
+    target_link_libraries(timing_samples PRIVATE secp521r1)
+    target_compile_definitions(timing_samples PRIVATE
+        SECP521R1_TIMING_BACKEND="${field_backend}"
+        SECP521R1_TIMING_COMPILER="${CMAKE_C_COMPILER_ID} ${CMAKE_C_COMPILER_VERSION}"
+        SECP521R1_TIMING_CONFIG="$<IF:$<BOOL:$<CONFIG>>,$<CONFIG>,unspecified>")
+endif()
+
 if(BUILD_TESTING)
     find_package(OpenSSL 3.0 REQUIRED COMPONENTS Crypto)
+    if(SECP521R1_TIMING_TESTS OR SECP521R1_FUZZ_TESTS)
+        find_package(Python3 REQUIRED COMPONENTS Interpreter)
+    endif()
     foreach(suite IN ITEMS field scalar group hash group_exhaustive)
         add_executable(test_${suite} tests/${suite}.c)
         target_link_libraries(test_${suite} PRIVATE secp521r1_arithmetic OpenSSL::Crypto)
@@ -142,13 +155,23 @@ if(BUILD_TESTING)
     endforeach()
 
     if(SECP521R1_FUZZ_TESTS)
-        find_package(Python3 REQUIRED COMPONENTS Interpreter)
         add_executable(fuzz_encodings tests/fuzz_encodings.c)
         target_link_libraries(fuzz_encodings PRIVATE secp521r1)
         target_link_options(fuzz_encodings PRIVATE -fsanitize=fuzzer)
         add_test(NAME secp521r1.fuzz_encodings COMMAND "${Python3_EXECUTABLE}"
             "${CMAKE_CURRENT_SOURCE_DIR}/tools/fuzz-encodings.py" $<TARGET_FILE:fuzz_encodings>
             -seed=521 -runs=12000)
+    endif()
+
+    if(SECP521R1_TIMING_TESTS)
+        foreach(operation IN ITEMS keygen sign ecdh keypair-tweak)
+            foreach(mode IN ITEMS blinded unblinded)
+                add_test(NAME secp521r1.timing_${operation}_${mode}
+                    COMMAND timing_samples ${operation} ${mode} 64 521)
+            endforeach()
+        endforeach()
+        add_test(NAME secp521r1.timing_analysis COMMAND "${Python3_EXECUTABLE}"
+            "${CMAKE_CURRENT_SOURCE_DIR}/tests/timing_analysis.py")
     endif()
 
     if(SECP521R1_CTIME_TESTS)
