@@ -3,6 +3,12 @@
 
 #include "inverse.h"
 
+#ifdef SECP521R1_X86_64_ASM
+#include "x86_64/field_words.h"
+
+void secp521r1_x86_inverse(uint64_t out[NATIVE_FE_WORDS], const uint64_t in[NATIVE_FE_WORDS]);
+#endif
+
 enum { TOP_BITS = 9, TOP_MASK = (1 << TOP_BITS) - 1 };
 
 static const fe fe_zero = {{0}};
@@ -157,6 +163,22 @@ static void fe_square_n(fe *out, const fe *a, unsigned count) {
 }
 
 void fe_inverse(fe *out, const fe *a) {
+#ifdef SECP521R1_X86_64_ASM
+    const uint64_t keep = UINT64_C(0x100000001) * limbs_mask(fe_is_zero(a) ^ 1u);
+    uint64_t words[NATIVE_FE_WORDS];
+    unsigned i;
+
+    /* The assembly inverse requires a nonzero residue. Substitute one
+     * for zero and clear the corresponding output with the same mask. */
+    native_pack(words, a);
+    words[0] |= UINT64_C(1) & ~keep;
+    secp521r1_x86_inverse(words, words);
+    for (i = 0; i < NATIVE_FE_WORDS; ++i) {
+        words[i] &= keep;
+    }
+    native_unpack(out, words);
+    secure_clear(words, sizeof(words));
+#else
     static const uint32_t prime[FE_LIMBS] = {
         UINT32_MAX, UINT32_MAX, UINT32_MAX, UINT32_MAX, UINT32_MAX, UINT32_MAX,
         UINT32_MAX, UINT32_MAX, UINT32_MAX, UINT32_MAX, UINT32_MAX, UINT32_MAX,
@@ -168,6 +190,7 @@ void fe_inverse(fe *out, const fe *a) {
     inverse_fixed(words, words, prime, UINT64_MAX);
     fe_import_words(out, words);
     secure_clear(words, sizeof(words));
+#endif
 }
 
 uint32_t fe_sqrt(fe *out, const fe *a) {

@@ -744,10 +744,13 @@ With both library blinding mechanisms enabled, derivation remained
 
 ### Linux x86-64 assembly
 
-Wide Linux x86-64 builds with GCC or Clang include two
-[s2n-bignum P-521 routines][s2n-p521]. The CPU feature check is public
-and requires both BMI2 and ADX. Set `-DSECP521R1_X86_64_ASM=OFF` to build
-the C implementation on the same toolchain for an isolated comparison.
+Wide Linux x86-64 builds with GCC or Clang include
+[s2n-bignum P-521 routines][s2n-p521]. Point multiplication
+dispatch uses a public CPU feature check for BMI2 and ADX.
+The field inverse uses baseline x86-64 instructions and 21 blocks of
+59 divsteps. The wrapper masks zero to one before calling the routine
+and restores the library's zero result afterward. Set
+`-DSECP521R1_X86_64_ASM=OFF` for a C-only comparison.
 
 The early windows use assembly doubling and mixed addition. The
 public window cutoff described above excludes infinity, equal points,
@@ -758,10 +761,11 @@ Their assembly doubling substitutes a finite point for an infinity
 input and restores infinity with a mask after the five doublings.
 Both paths use the same scalar representation and blinding.
 
-On a Ryzen 9 8945HS with wide Release builds and optimized OpenSSL
-3.5.10, the same source was built with assembly set to `AUTO` and
-`OFF`. Each isolated run used 20 samples of 700 derivations. The
-medians are in microseconds per derivation.
+The original point assembly at `766d816` was measured on a Ryzen 9
+8945HS with wide Release builds and optimized OpenSSL 3.5.10. The same
+source was built with assembly set to `AUTO` and `OFF`. Each isolated
+run used 20 samples of 700 derivations. The medians are in microseconds
+per derivation.
 
 | Compiler and core | C raw | Assembly raw | C blinded | Assembly blinded | OpenSSL EVP | Paired blinded change |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -772,6 +776,29 @@ medians are in microseconds per derivation.
 
 The blinded assembly-backed path remained 1–3% slower than OpenSSL EVP
 in these measurements.
+
+Replacing the field inverse was measured against the point-only
+assembly at `766d816` with the same OpenSSL 3.5.10 build. Each isolated
+run used 20 samples of 850 derivations. The medians are in
+microseconds per derivation.
+
+| Compiler and core | Previous blinded | Current raw | Current blinded | OpenSSL EVP | Paired blinded change vs EVP | Paired blinded change vs previous |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| GCC 13.3.0, CPU 2 | 230.6 | 177.3 | 223.5 | 229.9 | −2.48% | −3.15% |
+| GCC 13.3.0, CPU 4 | 228.0 | 176.4 | 222.7 | 227.8 | −2.17% | −2.12% |
+| Clang 18.1.3, CPU 2 | 230.2 | 181.1 | 224.1 | 223.9 | −0.26% | −3.29% |
+| Clang 18.1.3, CPU 4 | 232.8 | 176.6 | 223.9 | 226.0 | −0.65% | −2.62% |
+
+On this host the paired comparison put blinded ECDH about 2% ahead of
+OpenSSL with GCC and within 1% with Clang. The two Clang CPU 2 latency
+medians differ by 0.2 microseconds. The last two columns summarize
+the change across paired samples.
+
+On CPU 4, blinded ECDH timing screens used 24,000 samples per seed
+with seeds 5011 and 6317. The peak absolute Welch statistics were
+1.07 and 2.13 with GCC and 0.82 and 1.57 with Clang. All four were
+below the [screening threshold](#statistical-timing). The native
+GCC and Clang builds also passed Memcheck.
 
 ## Fixed-base multiplication
 

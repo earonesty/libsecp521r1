@@ -11,7 +11,7 @@ option(SECP521R1_CTIME_TESTS "Run secret-data checks under Valgrind Memcheck" OF
 option(SECP521R1_TIMING_TESTS "Build the statistical timing sample collector" OFF)
 option(SECP521R1_BENCHMARKS "Build standalone benchmarks" OFF)
 option(SECP521R1_FUZZ_TESTS "Build and run Clang libFuzzer tests with ASan and UBSan" OFF)
-set(SECP521R1_X86_64_ASM "AUTO" CACHE STRING "Linux x86-64 variable-base assembly (AUTO, ON, or OFF)")
+set(SECP521R1_X86_64_ASM "AUTO" CACHE STRING "Linux x86-64 P-521 assembly (AUTO, ON, or OFF)")
 set_property(CACHE SECP521R1_X86_64_ASM PROPERTY STRINGS AUTO ON OFF)
 set(CMAKE_C_STANDARD 99)
 set(CMAKE_C_STANDARD_REQUIRED ON)
@@ -86,12 +86,19 @@ if(x86_64_asm)
         set(CMAKE_ASM_COMPILER_TARGET "${CMAKE_C_COMPILER_TARGET}")
     endif()
     enable_language(ASM)
+    target_sources(secp521r1_arithmetic PRIVATE src/x86_64/s2n-bignum/bignum_inv_p521.S)
     target_sources(secp521r1_group PRIVATE
         src/x86_64/s2n-bignum/p521_jdouble.S
         src/x86_64/s2n-bignum/p521_jmixadd.S)
+    foreach(target IN ITEMS secp521r1_arithmetic secp521r1_group)
+        target_compile_definitions(${target} PRIVATE
+            $<$<COMPILE_LANGUAGE:C>:SECP521R1_X86_64_ASM>
+            $<$<COMPILE_LANGUAGE:ASM>:S2N_BN_HIDE_SYMBOLS>)
+    endforeach()
+    target_compile_definitions(secp521r1_arithmetic PRIVATE
+        $<$<COMPILE_LANGUAGE:ASM>:bignum_inv_p521=secp521r1_x86_inverse>)
     target_compile_definitions(secp521r1_group PRIVATE
-        $<$<COMPILE_LANGUAGE:C>:SECP521R1_X86_64_ASM>
-        $<$<COMPILE_LANGUAGE:ASM>:S2N_BN_HIDE_SYMBOLS;p521_jdouble=secp521r1_x86_jdouble;p521_jmixadd=secp521r1_x86_jmixadd>)
+        $<$<COMPILE_LANGUAGE:ASM>:p521_jdouble=secp521r1_x86_jdouble;p521_jmixadd=secp521r1_x86_jmixadd>)
     install(FILES src/x86_64/s2n-bignum/LICENSE src/x86_64/s2n-bignum/NOTICE
         DESTINATION "${CMAKE_INSTALL_DATADIR}/licenses/libsecp521r1/s2n-bignum")
 endif()

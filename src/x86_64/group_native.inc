@@ -1,7 +1,7 @@
 #include <cpuid.h>
+#include "field_words.h"
 
-/* The vendored routines use fully reduced, little-endian 64-bit words. */
-enum { NATIVE_FE_WORDS = 9, NATIVE_AFFINE_WORDS = 18, NATIVE_JACOBIAN_WORDS = 27 };
+enum { NATIVE_AFFINE_WORDS = 2 * NATIVE_FE_WORDS, NATIVE_JACOBIAN_WORDS = 3 * NATIVE_FE_WORDS };
 
 void secp521r1_x86_jdouble(uint64_t out[NATIVE_JACOBIAN_WORDS],
                            const uint64_t in[NATIVE_JACOBIAN_WORDS]);
@@ -14,31 +14,6 @@ static int jacobian_native_available(void) {
     const unsigned required = bit_BMI2 | bit_ADX;
 
     return __get_cpuid_count(7, 0, &eax, &ebx, &ecx, &edx) && (ebx & required) == required;
-}
-
-static void native_pack(uint64_t out[NATIVE_FE_WORDS], const fe *in) {
-    uint32_t words[FE_LIMBS];
-    unsigned i;
-
-    fe_export_words(words, in);
-    for (i = 0; i < NATIVE_FE_WORDS - 1; ++i) {
-        out[i] = words[2 * i] | ((uint64_t)words[2 * i + 1] << 32);
-    }
-    out[NATIVE_FE_WORDS - 1] = words[FE_LIMBS - 1];
-    secure_clear(words, sizeof(words));
-}
-
-static void native_unpack(fe *out, const uint64_t in[NATIVE_FE_WORDS]) {
-    uint32_t words[FE_LIMBS];
-    unsigned i;
-
-    for (i = 0; i < NATIVE_FE_WORDS - 1; ++i) {
-        words[2 * i] = (uint32_t)in[i];
-        words[2 * i + 1] = (uint32_t)(in[i] >> 32);
-    }
-    words[FE_LIMBS - 1] = (uint32_t)in[NATIVE_FE_WORDS - 1];
-    fe_import_words(out, words);
-    secure_clear(words, sizeof(words));
 }
 
 static void native_pack_point(uint64_t out[NATIVE_JACOBIAN_WORDS], const jacobian_point *in) {

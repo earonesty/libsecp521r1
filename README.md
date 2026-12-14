@@ -45,10 +45,10 @@ CMake selects the wide field backend when the compiler provides an unsigned
 `-DSECP521R1_FIELD_BACKEND=portable` or `-DSECP521R1_FIELD_BACKEND=wide`
 to select a backend explicitly. CI exercises both.
 
-Wide builds with GCC or Clang on Linux x86-64 include the variable-base
-assembly routines by default. They run on CPUs with BMI2 and ADX, and
-the library uses C on other CPUs. Set `-DSECP521R1_X86_64_ASM=OFF`
-for a C-only build.
+Wide builds with GCC or Clang on Linux x86-64 include assembly for field
+inversion and variable-base multiplication. Point multiplication uses
+assembly on CPUs with BMI2 and ADX, and uses the C point formulas on
+other CPUs. Set `-DSECP521R1_X86_64_ASM=OFF` for a C-only build.
 [Architecture and benchmark details](docs/parity.md#linux-x86-64-assembly)
 
 To also check whether the compiled arithmetic operations branch or address memory
