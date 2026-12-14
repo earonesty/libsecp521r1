@@ -118,7 +118,7 @@ jobs:
           -DSECP521R1_FIELD_BACKEND=${{ matrix.backend }}
           -DSECP521R1_BENCHMARKS=ON
       - run: cmake --build build --config ${{ matrix.config }} --parallel
-      - run: ctest --test-dir build -C ${{ matrix.config }} --output-on-failure
+      - run: ctest --test-dir build -C ${{ matrix.config }} --parallel 2 --output-on-failure
       - name: Verify generated generator tables
         if: matrix.coverage && matrix.backend == 'wide'
         run: |
@@ -150,7 +150,7 @@ jobs:
             pc_file=$(find "$prefix" -name libsecp521r1.pc -print -quit)
             export PKG_CONFIG_PATH=$(dirname "$pc_file")
           fi
-          cmake -S tests/install -B build-consumer -DCMAKE_PREFIX_PATH="$prefix" -DTEST_PKG_CONFIG="$pkg_config"
+          cmake -S tests/install -B build-consumer -DCMAKE_PREFIX_PATH="$prefix" -DTEST_PKG_CONFIG="$pkg_config" -DTEST_CXX=ON
           cmake --build build-consumer --config ${{ matrix.config }} --parallel
           ctest --test-dir build-consumer -C ${{ matrix.config }} --output-on-failure
       - name: Report line and branch coverage

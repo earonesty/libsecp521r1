@@ -419,9 +419,10 @@ Windows x64. Linux ARM64 runs GCC and Memcheck with the wide backend.
 Apple Clang tests the wide backend in a shared build. MSVC tests static
 and shared builds with automatic selection of the portable backend.
 
-Release jobs compile and run a separate example against the installed
-CMake package. Linux and macOS also exercise the installed pkg-config
-module. Shared jobs compare their export tables with the public header.
+Release jobs compile and run the public-key example as a C and C++11
+consumer against the installed CMake package. Linux and macOS also
+exercise the installed pkg-config module. Shared jobs compare their
+export tables with the public header.
 
 ## ECDSA signing retries
 
@@ -525,6 +526,11 @@ traces yielded the following peak absolute t-statistics.
 | ECDSA signing | 2.16 | 1.15 | 1.05 | 2.15 |
 | Raw ECDH | 1.15 | 2.20 | 1.06 | 1.25 |
 | Keypair tweak | 1.49 | 0.48 | 0.88 | 1.02 |
+
+A second GCC wide screen at `9922c7c` used CPU 2, seed 602, and 20,000
+samples per operation and context mode. All eight operation traces were
+below the threshold, with a maximum absolute t-statistic of 1.70.
+The positive controls all reached the threshold.
 
 [upstream]: https://github.com/bitcoin-core/secp256k1/tree/6e2c8bc4ecdc6e71dbe7a368f360d8d453ce435d
 [bip340]: https://bips.dev/340/
