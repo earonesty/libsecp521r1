@@ -217,22 +217,31 @@ static void jacobian_double_window(jacobian_point *p) {
 }
 
 typedef struct {
-    jacobian_point p, twice;
+    jacobian_point p;
     fe z_squared, z_cubed;
+} jacobian_cached;
+
+typedef struct {
+    jacobian_cached base;
+    jacobian_point twice;
 } jacobian_term;
 
+static void jacobian_cache(jacobian_cached *cache, const point *p) {
+    jacobian_from_point(&cache->p, &cache->z_squared, p);
+    fe_mul(&cache->z_cubed, &cache->z_squared, &cache->p.z);
+}
+
 static void jacobian_fill(jacobian_term *term, const point *p) {
-    jacobian_from_point(&term->p, &term->z_squared, p);
-    term->twice = term->p;
+    jacobian_cache(&term->base, p);
+    term->twice = term->base.p;
     jacobian_double(&term->twice);
-    fe_mul(&term->z_cubed, &term->z_squared, &term->p.z);
 }
 
 static void jacobian_sign(jacobian_term *term, uint32_t negate) {
     fe negative_y;
 
-    fe_negate(&negative_y, &term->p.y);
-    fe_select(&term->p.y, &term->p.y, &negative_y, negate);
+    fe_negate(&negative_y, &term->base.p.y);
+    fe_select(&term->base.p.y, &term->base.p.y, &negative_y, negate);
     fe_negate(&negative_y, &term->twice.y);
     fe_select(&term->twice.y, &term->twice.y, &negative_y, negate);
     secure_clear(&negative_y, sizeof(negative_y));
@@ -263,42 +272,54 @@ static void jacobian_select_table(jacobian_term *out, const jacobian_term table[
     secure_clear(mask, sizeof(mask));
 }
 
-static void jacobian_add_term(jacobian_point *out, const jacobian_point *a, const jacobian_term *b) {
-    const uint32_t a_infinity = fe_is_zero(&a->z);
-    const uint32_t b_infinity = fe_is_zero(&b->p.z);
+static uint32_t jacobian_add_formula(jacobian_point *sum, const jacobian_point *a,
+                                     const jacobian_cached *b, int affine) {
     fe z1z1, u1, s1, h, r, hh, hhh, v;
-    jacobian_point sum;
-    uint32_t equal;
 
-    /* add-1998-cmo-2 with the table entry's Z^2 and Z^3 cached. */
+    /* add-1998-cmo-2 with the table entry's Z^2 and Z^3 cached.
+     * The public affine specialization has Z=1. */
     fe_square(&z1z1, &a->z);
-    fe_mul(&u1, &a->x, &b->z_squared);
+    if (affine) {
+        u1 = a->x;
+        s1 = a->y;
+    } else {
+        fe_mul(&u1, &a->x, &b->z_squared);
+        fe_mul(&s1, &a->y, &b->z_cubed);
+    }
     fe_mul(&h, &b->p.x, &z1z1);
     fe_sub(&h, &h, &u1);
-    fe_mul(&s1, &a->y, &b->z_cubed);
     fe_mul(&r, &z1z1, &a->z);
     fe_mul(&r, &r, &b->p.y);
     fe_sub(&r, &r, &s1);
-    equal = fe_is_zero(&h) & fe_is_zero(&r);
 
     fe_square(&hh, &h);
     fe_mul(&hhh, &h, &hh);
     fe_mul(&v, &u1, &hh);
-    fe_square_sub_scaled(&sum.x, &r, &v, 1);
-    fe_sub(&sum.x, &sum.x, &hhh);
-    fe_sub(&sum.y, &v, &sum.x);
-    fe_mul(&sum.y, &r, &sum.y);
+    fe_square_sub_scaled(&sum->x, &r, &v, 1);
+    fe_sub(&sum->x, &sum->x, &hhh);
+    fe_sub(&sum->y, &v, &sum->x);
+    fe_mul(&sum->y, &r, &sum->y);
     fe_mul(&s1, &s1, &hhh);
-    fe_sub(&sum.y, &sum.y, &s1);
-    fe_mul(&sum.z, &a->z, &b->p.z);
-    fe_mul(&sum.z, &sum.z, &h);
+    fe_sub(&sum->y, &sum->y, &s1);
+    fe_mul(&sum->z, &a->z, &h);
+    if (!affine) {
+        fe_mul(&sum->z, &sum->z, &b->p.z);
+    }
+    return fe_is_zero(&h) & fe_is_zero(&r);
+}
+
+static void jacobian_add_term(jacobian_point *out, const jacobian_point *a, const jacobian_term *b) {
+    const uint32_t a_infinity = fe_is_zero(&a->z);
+    const uint32_t b_infinity = fe_is_zero(&b->base.p.z);
+    jacobian_point sum;
+    const uint32_t equal = jacobian_add_formula(&sum, a, &b->base, 0);
 
     /* Equal finite inputs use the selected precomputed double. The
      * infinity masks take precedence over equality. Inverse inputs
      * already give Z=0 in the formula. */
     jacobian_select(&sum, &sum, &b->twice, equal);
     jacobian_select(&sum, &sum, a, b_infinity);
-    jacobian_select(out, &sum, &b->p, a_infinity);
+    jacobian_select(out, &sum, &b->base.p, a_infinity);
 }
 
 static uint32_t secret_point_window(const uint8_t *encoded, unsigned length, unsigned bit) {
@@ -341,7 +362,7 @@ static void point_mul_encoded(point *out, const point *p, const uint8_t *encoded
         jacobian_select_table(&selected, table, index);
         jacobian_sign(&selected, negate);
         if (row == windows) {
-            acc = selected.p;
+            acc = selected.base.p;
         } else {
             jacobian_double_window(&acc);
             jacobian_add_term(&acc, &acc, &selected);
@@ -481,46 +502,66 @@ static unsigned odd_multiple_index(int digit) {
     return (unsigned)(digit < 0 ? -digit : digit) >> 1;
 }
 
+static void jacobian_add_var(jacobian_point *acc, const jacobian_cached *term, int affine) {
+    jacobian_point sum;
+
+    if (!affine && fe_is_zero(&term->p.z)) {
+        return;
+    }
+    if (fe_is_zero(&acc->z)) {
+        *acc = term->p;
+        return;
+    }
+    if (jacobian_add_formula(&sum, acc, term, affine)) {
+        jacobian_double(acc);
+    } else {
+        *acc = sum;
+    }
+}
+
 void point_mul_double_var(point *out, const scalar *g, const point *p, const scalar *k) {
     int8_t generator_digits[WNAF_DIGITS] = {0}, point_digits[WNAF_DIGITS] = {0};
     const unsigned g_bits = scalar_wnaf_var(generator_digits, g, GENERATOR_WNAF_WIDTH);
     const unsigned p_bits = scalar_wnaf_var(point_digits, k, POINT_WNAF_WIDTH);
-    point odd[1u << (POINT_WNAF_WIDTH - 2)], acc = point_infinity;
+    jacobian_cached odd[1u << (POINT_WNAF_WIDTH - 2)];
+    jacobian_point acc = {{{1}}, {{1}}, {{0}}};
     unsigned bit = g_bits > p_bits ? g_bits : p_bits;
 
     if (p_bits != 0) {
-        point twice;
+        point term = *p, twice;
         unsigned i;
 
-        odd[0] = *p;
+        jacobian_cache(&odd[0], &term);
         point_double(&twice, p);
         for (i = 1; i < sizeof(odd) / sizeof(odd[0]); ++i) {
-            point_add(&odd[i], &odd[i - 1], &twice);
+            point_add(&term, &term, &twice);
+            jacobian_cache(&odd[i], &term);
         }
     }
     while (bit != 0) {
         const int g_digit = generator_digits[--bit];
         const int p_digit = point_digits[bit];
 
-        point_double(&acc, &acc);
+        jacobian_double(&acc);
         if (g_digit != 0) {
-            generator_affine term = generator_odd[odd_multiple_index(g_digit)];
+            const generator_affine *fixed = &generator_odd[odd_multiple_index(g_digit)];
+            jacobian_cached term = {{fixed->x, fixed->y, point_infinity.y}, {{1}}, {{1}}};
 
             if (g_digit < 0) {
-                fe_negate(&term.y, &term.y);
+                fe_negate(&term.p.y, &term.p.y);
             }
-            point_add_affine(&acc, &acc, &term);
+            jacobian_add_var(&acc, &term, 1);
         }
         if (p_digit != 0) {
-            point term = odd[odd_multiple_index(p_digit)];
+            jacobian_cached term = odd[odd_multiple_index(p_digit)];
 
             if (p_digit < 0) {
-                point_negate(&term, &term);
+                fe_negate(&term.p.y, &term.p.y);
             }
-            point_add(&acc, &acc, &term);
+            jacobian_add_var(&acc, &term, 0);
         }
     }
-    *out = acc;
+    jacobian_to_point(out, &acc);
 }
 
 static void point_rhs(fe *out, const fe *x) {

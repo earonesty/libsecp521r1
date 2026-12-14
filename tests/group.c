@@ -260,6 +260,16 @@ int main(void) {
     check_mul(group, EC_GROUP_get0_generator(group), k, expected, ctx);
     CHECK(BN_one(k));
     check_mul(group, EC_GROUP_get0_generator(group), k, expected, ctx);
+    check_joint(group, EC_GROUP_get0_generator(group), k, k, expected, ctx);
+    CHECK(EC_POINT_copy(a, EC_GROUP_get0_generator(group)));
+    CHECK(EC_POINT_invert(group, a, ctx));
+    check_joint(group, a, k, k, expected, ctx);
+    /* The variable-base term doubles to G before the affine G is added. */
+    CHECK(BN_copy(number, EC_GROUP_get0_order(group)) != NULL);
+    CHECK(BN_add_word(number, 1) && BN_rshift1(number, number));
+    CHECK(EC_POINT_mul(group, a, number, NULL, NULL, ctx));
+    CHECK(BN_set_word(g, 2));
+    check_joint(group, a, k, g, expected, ctx);
     CHECK(BN_copy(k, EC_GROUP_get0_order(group)) != NULL && BN_sub_word(k, 1));
     check_mul(group, EC_GROUP_get0_generator(group), k, expected, ctx);
     check_joint(group, EC_GROUP_get0_generator(group), k, k, expected, ctx);

@@ -259,6 +259,9 @@ both libraries on the same core.
 
 The raw medians were approximately 2–3% below OpenSSL's. The randomized
 context continues to use the 649-bit scalar schedule and projective blinding.
+On CPU 4, the Clang 18.1 shared Release build measured 252–254 µs raw
+against 264–267 µs for OpenSSL EVP in two additional runs with the same
+sample size. Its blinded medians were 300–304 µs.
 
 Memcheck covers table selection, point arithmetic and affine conversion
 with secret scalar and coordinate inputs. OpenSSL differential tests cover
@@ -337,6 +340,22 @@ multiples and a per-operation table supplies the multiples of the input
 point. P-521 uses width seven for the generator and width five for the
 input point. Both digit streams and the table indices depend on public
 scalars. Signing, key creation and ECDH use the fixed-pattern paths.
+
+The public accumulator also stays in Jacobian coordinates and shares the
+same addition formula as variable-base ECDH. Affine generator entries
+skip the terms involving the second point's powers of Z. The public
+inputs allow branches for infinity and equal points. The exhaustive
+subgroup suite tests all coefficient pairs, and the OpenSSL differential
+suite separately covers equal inputs for projective and affine table
+entries, inverse inputs, and zero coefficients.
+
+Compared with `09f1c96`, the Jacobian accumulator cut verification medians
+from 473–486 µs to 233–236 µs and recovery medians from 501–505 µs to
+259–261 µs. These were two alternating GCC Release `bench_api` runs per
+build on CPU 4, with five 500-operation samples in each run. OpenSSL 3.0.13
+measured about 415 µs for P-521 verification in its separate `speed`
+harness on that core. The paired ECDH benchmark still put raw medians at
+241–242 µs versus 252 µs for OpenSSL in the runs with the public accumulator.
 
 Verification matches the projective point `(X:Y:Z)` using `X = r*Z`
 or `X = (r+n)*Z`, after rejecting infinity. Since the field prime
@@ -688,6 +707,8 @@ The fused doubling operations screened at 1.62 and 0.70 (seed 1353).
 The subsequent inlining screened at 1.09 and 1.26 (seed 1453).
 The refined doubling path screened at 1.31 and 0.54 (seed 1553).
 The table scan screened at 1.36 and 1.41 (seed 1653).
+After sharing the formula with the public accumulator, the wide ECDH
+screen on CPU 4 returned 0.39 and 1.96 (seed 1753).
 
 [upstream]: https://github.com/bitcoin-core/secp256k1/tree/6e2c8bc4ecdc6e71dbe7a368f360d8d453ce435d
 [openssl-p521]: https://github.com/openssl/openssl/blob/openssl-3.0.13/crypto/ec/ecp_nistp521.c
