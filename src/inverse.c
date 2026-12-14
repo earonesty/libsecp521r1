@@ -24,6 +24,7 @@ enum { DIGIT_BITS = 30, BATCH_STEPS = 30, WORD_BITS = 32 };
 
 enum { SUM_BITS = 2 * WORD_BITS, MODULUS_BITS = 521, STEP_BOUND = (49 * MODULUS_BITS + 57) / 17,
        DIGITS = (MODULUS_BITS + DIGIT_BITS - 1) / DIGIT_BITS,
+       DIGIT_CAPACITY = DIGITS * DIGIT_BITS, WORD_CAPACITY = LIMB_COUNT * LIMB_BITS,
        BATCHES = (STEP_BOUND + BATCH_STEPS - 1) / BATCH_STEPS };
 static const inv_word digit_mask = ((inv_word)1 << DIGIT_BITS) - 1;
 
@@ -41,7 +42,9 @@ static void import_digits(signed_digits *out, const uint32_t in[LIMB_COUNT]) {
 
     for (i = 0; i < DIGITS; ++i) {
         while (available < DIGIT_BITS) {
-            const uint32_t word = index < LIMB_COUNT ? in[index] : 0;
+            /* Only the wider destination can need a zero extension. */
+            const uint32_t word = DIGIT_CAPACITY <= WORD_CAPACITY || index < LIMB_COUNT
+                ? in[index] : 0;
 
             bits |= (inv_buffer)word << available;
             available += LIMB_BITS;
@@ -59,7 +62,8 @@ static void export_digits(uint32_t out[LIMB_COUNT], const signed_digits *in) {
 
     for (i = 0; i < LIMB_COUNT; ++i) {
         while (available < LIMB_BITS) {
-            const inv_word word = index < DIGITS ? (inv_word)in->digit[index] : 0;
+            const inv_word word = WORD_CAPACITY <= DIGIT_CAPACITY || index < DIGITS
+                ? (inv_word)in->digit[index] : 0;
 
             bits |= (inv_buffer)word << available;
             available += DIGIT_BITS;

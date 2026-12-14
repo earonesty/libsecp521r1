@@ -155,9 +155,8 @@ jobs:
           cmake -S tests/install -B build-consumer -DCMAKE_PREFIX_PATH="$prefix" -DTEST_PKG_CONFIG="$pkg_config" -DTEST_CXX=ON
           cmake --build build-consumer --config ${{ matrix.config }} --parallel
           ctest --test-dir build-consumer -C ${{ matrix.config }} --output-on-failure
-      - name: Report line and branch coverage
+      - name: Check production line and branch coverage
         if: matrix.coverage
         run: |
           set -o pipefail
-          find build/CMakeFiles/secp521r1.dir build/CMakeFiles/secp521r1_arithmetic.dir build/CMakeFiles/secp521r1_group.dir \
-            -path '*/src/*.gcno' -exec gcov -b -n {} + | tee -a "$GITHUB_STEP_SUMMARY"
+          python3 tools/check-coverage.py build | tee -a "$GITHUB_STEP_SUMMARY"

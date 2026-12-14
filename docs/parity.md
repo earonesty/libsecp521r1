@@ -762,21 +762,24 @@ the signature against a direct run and checks verification, recovery,
 and the recovery ID on the randomized-context path.
 
 The test compiles the library signing source with a substituted nonce
-generator. The regular coverage report collects counters from the library target.
-To inspect branch counts from the retry test in a GCC coverage build,
-run the following after CTest and inspect both
-`disclose_retry_result(success)` conditions in the generated report.
+generator. The GCC coverage gate reads production object counters and
+checks both `disclose_retry_result(success)` conditions separately in
+the nonce-injection object. Both outcomes of each condition must run in
+that test, and all other instrumented lines and branches must run in
+the production objects. The check also fails when counter files are
+missing. CI applies it to both field backends.
 
 ```sh
-(cd build && gcov -b -c CMakeFiles/test_sign_retry.dir/src/secp521r1.c.gcno)
+CFLAGS=--coverage cmake -S . -B build-coverage -DCMAKE_BUILD_TYPE=Debug -DSECP521R1_FIELD_BACKEND=wide
+cmake --build build-coverage --parallel
+ctest --test-dir build-coverage --output-on-failure
+python3 tools/check-coverage.py build-coverage
 ```
 
-The GCC wide coverage run for the fused arithmetic build reached all
-1,640 measured library source lines. The production group target took
-all 70 recorded branch outcomes after adding the OpenSSL differential
-case for a zero variable-base coefficient. The two remaining production
-outcomes belonged to the signing retry decisions. The separately
-instrumented nonce-injection test took both outcomes at each decision.
+Use a fresh build directory for each run when comparing coverage, since
+GCC accumulates counters across test runs. On GCC 13.3.0 the wide build
+exercised 1,770 instrumented lines and 531 branch outcomes, and the
+portable build exercised 1,645 lines and 517 branch outcomes.
 
 ## Context blinding
 
