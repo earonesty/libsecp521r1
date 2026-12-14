@@ -90,7 +90,11 @@ static void reduce_wide(fe *out, uint128 columns[WIDE_LIMBS]) {
     }
     value[WIDE_LIMBS - 1] = (uint64_t)columns[WIDE_LIMBS - 1] & mask_top;
     carry = fold_wide(value, (uint64_t)(columns[WIDE_LIMBS - 1] >> WIDE_TOP_BITS));
-    (void)fold_wide(value, carry);
+    /* If the fold spills, its remainder is smaller than the carry it
+     * added (< 2^63). Adding the spill therefore touches at most two limbs. */
+    value[0] += carry;
+    value[1] += value[0] >> WIDE_BITS;
+    value[0] &= mask_limb;
 
     for (i = 0; i < WIDE_LIMBS - 1; ++i) {
         all_ones &= value[i];
@@ -107,51 +111,23 @@ static void reduce_wide(fe *out, uint128 columns[WIDE_LIMBS]) {
     out->limb[FE_LIMBS - 1] = (uint32_t)(value[WIDE_LIMBS - 1] >> ((WIDE_LIMBS - 1) * PACK_SHIFT)) & keep;
 }
 
+#include "field_wide_columns.inc"
+
 void fe_mul(fe *out, const fe *a, const fe *b) {
     uint64_t x[WIDE_LIMBS], y[WIDE_LIMBS];
-    uint128 columns[WIDE_LIMBS] = {0};
-    unsigned i, j;
+    uint128 columns[WIDE_LIMBS];
 
     unpack_wide(x, a);
     unpack_wide(y, b);
-    /* Nine radix-2^58 limbs span 522 bits, so wrapped columns
-     * contribute twice their value at bit positions 522 less. */
-    for (i = 0; i < WIDE_LIMBS; ++i) {
-        const uint128 twice = (uint128)x[i] << 1;
-        for (j = 0; j < WIDE_LIMBS - i; ++j) {
-            columns[i + j] += (uint128)x[i] * y[j];
-        }
-        for (; j < WIDE_LIMBS; ++j) {
-            columns[i + j - WIDE_LIMBS] += twice * y[j];
-        }
-    }
+    wide_mul_columns(columns, x, y);
     reduce_wide(out, columns);
 }
 
 void fe_square(fe *out, const fe *a) {
     uint64_t x[WIDE_LIMBS];
-    uint128 columns[WIDE_LIMBS] = {0};
-    unsigned i, j;
+    uint128 columns[WIDE_LIMBS];
 
     unpack_wide(x, a);
-    for (i = 0; i < WIDE_LIMBS; ++i) {
-        const uint128 square = (uint128)x[i] * x[i];
-        const uint128 twice = (uint128)x[i] << 1;
-        const uint128 four = twice << 1;
-
-        if (2 * i < WIDE_LIMBS) {
-            columns[2 * i] += square;
-        } else {
-            columns[2 * i - WIDE_LIMBS] += square << 1;
-        }
-        /* Cross-products occur twice in a square. The second
-         * loop also doubles them for modular wraparound. */
-        for (j = i + 1; j < WIDE_LIMBS - i; ++j) {
-            columns[i + j] += twice * x[j];
-        }
-        for (; j < WIDE_LIMBS; ++j) {
-            columns[i + j - WIDE_LIMBS] += four * x[j];
-        }
-    }
+    wide_square_columns(columns, x);
     reduce_wide(out, columns);
 }

@@ -294,6 +294,25 @@ Joint multiplication reduced median verification time by 40% on this host.
 The OpenSSL results establish the remaining same-curve performance gap.
 The pinned libsecp256k1 timings above are a reference from a different curve.
 
+## OpenSSL P-521 ECDH target
+
+The variable-base ECDH target is to meet or beat OpenSSL P-521 on the same
+hardware. Build the paired benchmark with OpenSSL 3 development headers.
+
+```sh
+cmake -S . -B build-ecdh -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON -DSECP521R1_BENCHMARKS=ON
+cmake --build build-ecdh --parallel --target bench_ecdh
+build-ecdh/bench_ecdh 350
+```
+
+Both implementations derive raw P-521 shared secrets for the same four
+private scalars and four peers. The benchmark checks agreement before
+timing. OpenSSL imports keys and initializes its EVP derivation contexts
+during setup. The libsecp521r1 rows call the public raw ECDH entry points
+with parsed peer keys, including the point validation they perform on
+each call. Six samples rotate the order of unblinded, blinded, and
+OpenSSL EVP operations.
+
 ## Fixed-base multiplication
 
 Key creation and signing use a signed comb with four blocks, six teeth, and
@@ -333,6 +352,20 @@ accumulators. Since 2^521 is congruent to 1 modulo the P-521 prime,
 each product column that wraps at bit 522 enters the low columns
 multiplied by two. Carry propagation then folds at bit 521 and the final
 mask maps the modulus to zero. See [NIST SP 800-186, appendix G.1.4][folding].
+
+[OpenSSL 3.0.13's P-521 implementation][openssl-p521] also groups products
+into explicit radix-2^58 columns. The wide backend generates its own
+column expressions from the wrap and squaring identities. When the
+first carry fold spills, its remainder is smaller than the incoming carry,
+which is below `2^63`. The last increment therefore touches at most two
+limbs. The field tests include `(p-2^29)^2`, which carries into the second
+limb during that increment. CI checks the generated expressions.
+
+The paired ECDH benchmark on the Ryzen 9 8945HS with GCC 13.3.0 Release
+measured wide raw ECDH medians of 1,255–1,271 µs at `528291e` and
+978–986 µs with these field changes. Blinded ECDH moved from
+1,549–1,553 µs to 1,199–1,213 µs. OpenSSL EVP medians across those
+four runs were 260–267 µs. All runs used CPU 2 and 350 operations per sample.
 
 Wide field tests compare boundary cases and generated operands directly
 with the portable implementation and OpenSSL. CI runs the full suite,
@@ -533,6 +566,7 @@ below the threshold, with a maximum absolute t-statistic of 1.70.
 The positive controls all reached the threshold.
 
 [upstream]: https://github.com/bitcoin-core/secp256k1/tree/6e2c8bc4ecdc6e71dbe7a368f360d8d453ce435d
+[openssl-p521]: https://github.com/openssl/openssl/blob/openssl-3.0.13/crypto/ec/ecp_nistp521.c
 [bip340]: https://bips.dev/340/
 [bip327]: https://bips.dev/327/
 [bip324]: https://bips.dev/324/#elligatorswift-encoding-of-curve-x-coordinates

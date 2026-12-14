@@ -214,7 +214,7 @@ static void generate(BIGNUM *value, const BIGNUM *prime, BN_CTX *ctx, uint32_t *
 int main(void) {
     BN_CTX *ctx = BN_CTX_new();
     BIGNUM *prime, *x, *y;
-    BIGNUM *edges[9];
+    BIGNUM *edges[10];
     const int bit_positions[] = {0, 31, 32, 255, 256, 519, 520};
     uint32_t state = UINT32_C(0x12678abc);
     unsigned i, j;
@@ -228,7 +228,7 @@ int main(void) {
     for (i = 0; i < sizeof(edges) / sizeof(edges[0]); ++i) {
         edges[i] = BN_CTX_get(ctx);
     }
-    CHECK(edges[8] != NULL);
+    CHECK(edges[9] != NULL);
 
     CHECK(BN_set_bit(prime, 521));
     CHECK(BN_sub_word(prime, 1));
@@ -238,6 +238,10 @@ int main(void) {
     }
     CHECK(BN_copy(edges[8], prime) != NULL);
     CHECK(BN_sub_word(edges[8], 1));
+    /* Squaring p - 2^29 in the wide backend spills into the second
+     * limb during the final fold. Its residue is exactly 2^58. */
+    CHECK(BN_copy(edges[9], prime) != NULL);
+    CHECK(BN_sub_word(edges[9], 1u << 29));
 
     check_rejection(prime, edges[0]);
     CHECK(BN_copy(x, prime) != NULL);
