@@ -77,12 +77,22 @@ to exercise the compiled mask and carry handling.
 
 Squaring exploits symmetry by computing one triangle of the limb-product
 matrix and the diagonal. It shares modular reduction with general
-multiplication. To compare the two implementations on the same input chain,
-run the benchmark in a Release build. It reports five CPU-time samples and
-alternates the measurement order. Each sample compares the final field values.
+multiplication. Both operations pack the canonical input words into 18
+radix-`2^29` digits. As in the wide backend, terms past bit 522
+wrap with weight two. Each column contains at most 35 products of
+two 29-bit digits, counting weights. The column and its incoming carry
+fit in 64 bits. The reducer folds at bit 521 and unpacks back into
+canonical 32-bit words. The two backends share the column generator,
+which CI runs and compares with the checked-in source.
+
+To compare multiplication and squaring on the same input chain, run the
+benchmark in a Release build. It reports five CPU-time samples and
+alternates the measurement order. Each sample compares the final field
+values.
 
 ```sh
-cmake -S . -B build-bench -DCMAKE_BUILD_TYPE=Release -DSECP521R1_BENCHMARKS=ON -DBUILD_TESTING=OFF
+cmake -S . -B build-bench -DCMAKE_BUILD_TYPE=Release -DSECP521R1_BENCHMARKS=ON \
+    -DBUILD_TESTING=OFF -DSECP521R1_FIELD_BACKEND=portable
 cmake --build build-bench --parallel
 build-bench/bench_field 1000000
 ```
@@ -91,6 +101,16 @@ On the baseline Ryzen 9 8945HS host, the median of five one-million-operation
 samples was 128.6 ns for generic multiplication and 111.0 ns for squaring with
 GCC 13.3.0. With Clang 18.1.3 the respective medians were 120.7 ns and 123.7 ns.
 These measurements cover field operations on one host.
+
+On the same Ryzen host with GCC 13.3.0 Release, two alternating
+five-sample runs of 300,000 operations measured squaring medians of
+146–147 ns at `525ef07` and 95–100 ns with the radix-`2^29`
+columns. Multiplication medians moved from 167–183 ns to 157–159 ns.
+The paired ECDH benchmark on CPU 2 used six 400-operation samples per
+run. Portable raw ECDH medians moved from 993–1,072 µs to 790–808 µs,
+and blinded medians moved from 1,221–1,334 µs to 969–982 µs.
+OpenSSL 3.5.10 EVP measured 219–220 µs in the new runs using its
+native optimized method.
 
 ## Scalar arithmetic
 
@@ -803,7 +823,7 @@ python3 tools/check-coverage.py build-coverage
 Use a fresh build directory for each run when comparing coverage, since
 GCC accumulates counters across test runs. On GCC 13.3.0 the wide build
 exercised 1,775 instrumented lines and 539 branch outcomes, and the
-portable build exercised 1,650 lines and 525 branch outcomes.
+portable build exercised 2,147 lines and 519 branch outcomes.
 
 ## Context blinding
 

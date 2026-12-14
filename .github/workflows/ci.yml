@@ -126,8 +126,11 @@ jobs:
           cmp src/precomputed_generator.inc build/precomputed_generator.inc
           python3 tools/gen-generator-table.py --exhaustive > build/group_order7.inc
           cmp tests/group_order7.inc build/group_order7.inc
-          python3 tools/gen-field-wide.py > build/field_wide_columns.inc
-          cmp src/field_wide_columns.inc build/field_wide_columns.inc
+          for backend in portable wide; do
+            columns="field_${backend}_columns.inc"
+            python3 tools/gen-field-columns.py "$backend" > "build/$columns"
+            cmp "src/$columns" "build/$columns"
+          done
       - name: Check shared-library exports
         if: matrix.shared == 'ON'
         run: |

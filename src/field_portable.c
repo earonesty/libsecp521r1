@@ -34,55 +34,73 @@ void fe_add(fe *out, const fe *a, const fe *b) {
     fe_reduce(out);
 }
 
-static void fe_reduce_product(fe *out, const uint32_t product[2 * FE_LIMBS]) {
-    fe high;
+enum { PACKED_LIMBS = 18, PACKED_BITS = 29 };
+static const uint32_t packed_mask = (UINT32_C(1) << PACKED_BITS) - 1;
+
+/* Pack only for products. The public field representation and other
+ * field operations continue to use canonical radix-2^32 words. */
+static void pack(uint32_t out[PACKED_LIMBS], const fe *in) {
     unsigned i;
 
-    /* Split at bit 521. Each half fits in 521 bits, so the sum fits in
-     * the same reducer used for addition. */
-    for (i = 0; i < FE_LIMBS; ++i) {
-        out->limb[i] = product[i];
-        high.limb[i] = (product[FE_LIMBS - 1 + i] >> TOP_BITS) |
-                       (product[FE_LIMBS + i] << (LIMB_BITS - TOP_BITS));
+    for (i = 0; i < PACKED_LIMBS; ++i) {
+        const unsigned bit = i * PACKED_BITS;
+        const unsigned index = bit / LIMB_BITS;
+        const uint64_t pair = in->limb[index] | ((uint64_t)in->limb[index + 1] << LIMB_BITS);
+        out[i] = (uint32_t)(pair >> (bit % LIMB_BITS)) & packed_mask;
     }
-    out->limb[FE_LIMBS - 1] &= TOP_MASK;
-    fe_add(out, out, &high);
 }
 
-void fe_mul(fe *out, const fe *a, const fe *b) {
-    uint32_t product[2 * FE_LIMBS];
+static void unpack(fe *out, const uint64_t columns[PACKED_LIMBS]) {
+    uint64_t digits[PACKED_LIMBS + 2] = {0};
+    uint64_t carry = 0;
+    unsigned i;
 
-    limbs_mul(product, a->limb, b->limb);
-    fe_reduce_product(out, product);
+    /* A folded column has at most 35 products of two 29-bit digits,
+     * counting weights. The column and incoming carry fit in 64 bits.
+     * Fold at bit 521, then carry again before unpacking. */
+    for (i = 0; i < PACKED_LIMBS - 1; ++i) {
+        carry += columns[i];
+        digits[i] = carry & packed_mask;
+        carry >>= PACKED_BITS;
+    }
+    carry += columns[PACKED_LIMBS - 1];
+    digits[PACKED_LIMBS - 1] = carry & (packed_mask >> 1);
+    carry >>= PACKED_BITS - 1;
+    for (i = 0; i < PACKED_LIMBS - 1; ++i) {
+        carry += digits[i];
+        digits[i] = carry & packed_mask;
+        carry >>= PACKED_BITS;
+    }
+    digits[PACKED_LIMBS - 1] += carry;
+    for (i = 0; i < FE_LIMBS; ++i) {
+        const unsigned bit = i * LIMB_BITS;
+        const unsigned index = bit / PACKED_BITS;
+        /* At offset 27 or 28 a 32-bit word spans three digits. */
+        const uint64_t bits = digits[index] | (digits[index + 1] << PACKED_BITS)
+            | (digits[index + 2] << (2 * PACKED_BITS));
+        out->limb[i] = (uint32_t)(bits >> (bit % PACKED_BITS));
+    }
+    /* The final top digit can have one extra bit after the carry. */
+    fe_reduce(out);
+}
+
+#include "field_portable_columns.inc"
+
+void fe_mul(fe *out, const fe *a, const fe *b) {
+    uint32_t x[PACKED_LIMBS], y[PACKED_LIMBS];
+    uint64_t columns[PACKED_LIMBS];
+
+    pack(x, a);
+    pack(y, b);
+    portable_mul_columns(columns, x, y);
+    unpack(out, columns);
 }
 
 void fe_square(fe *out, const fe *a) {
-    uint32_t product[2 * FE_LIMBS] = {0};
-    uint64_t carry = 0;
-    unsigned i, j;
+    uint32_t x[PACKED_LIMBS];
+    uint64_t columns[PACKED_LIMBS];
 
-    /* Accumulate one triangle. Each off-diagonal term occurs twice
-     * in the square, and every diagonal term occurs once. */
-    for (i = 0; i < FE_LIMBS; ++i) {
-        uint64_t acc = 0;
-        for (j = i + 1; j < FE_LIMBS; ++j) {
-            acc += (uint64_t)a->limb[i] * a->limb[j] + product[i + j];
-            product[i + j] = (uint32_t)acc;
-            acc >>= LIMB_BITS;
-        }
-        product[i + FE_LIMBS] = (uint32_t)acc;
-    }
-    /* Double each off-diagonal column and add the corresponding half
-     * of the diagonal square during the same carry pass. */
-    for (i = 0; i < FE_LIMBS; ++i) {
-        const uint64_t square = (uint64_t)a->limb[i] * a->limb[i];
-        carry += ((uint64_t)product[2 * i] << 1) + (uint32_t)square;
-        product[2 * i] = (uint32_t)carry;
-        carry >>= LIMB_BITS;
-        carry += ((uint64_t)product[2 * i + 1] << 1) + (square >> LIMB_BITS);
-        product[2 * i + 1] = (uint32_t)carry;
-        carry >>= LIMB_BITS;
-    }
-
-    fe_reduce_product(out, product);
+    pack(x, a);
+    portable_square_columns(columns, x);
+    unpack(out, columns);
 }

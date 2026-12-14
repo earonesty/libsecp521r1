@@ -395,6 +395,18 @@ int main(void) {
             check_pair(edges[i], edges[j], prime, ctx);
         }
     }
+    /* Exercise each portable packing boundary, including bit 319 in
+     * the 32-bit output word that spans three packed digits. */
+    for (i = 29; i <= 493; i += 29) {
+        BN_zero(x);
+        CHECK(BN_set_bit(x, (int)i - 1) && BN_set_bit(x, (int)i));
+        check_pair(x, edges[7], prime, ctx);
+    }
+    BN_zero(x);
+    BN_zero(y);
+    CHECK(BN_set_bit(x, 159) && BN_set_bit(y, 160));
+    check_pair(x, y, prime, ctx);
+
     for (i = 0; i < 10000; ++i) {
         generate(x, prime, ctx, &state);
         generate(y, prime, ctx, &state);
