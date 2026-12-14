@@ -405,6 +405,35 @@ Joint multiplication reduced median verification time by 40% on this host.
 The OpenSSL results establish the remaining same-curve performance gap.
 The pinned libsecp256k1 timings above are a reference from a different curve.
 
+### Paired OpenSSL ECDSA benchmark
+
+With `BUILD_TESTING` and `SECP521R1_BENCHMARKS` enabled, build `bench_ecdsa`
+and run it with an iteration count. For example, on Linux pin both
+implementations to the same CPU.
+
+```sh
+cmake --build build --target bench_ecdsa
+taskset -c 4 build/bench_ecdsa 500
+```
+
+The benchmark uses four reproducible key and SHA-512 digest pairs. Setup
+imports the OpenSSL keys, initializes its contexts, and verifies signatures
+from each implementation with the other. The seeded and unseeded library
+signers must produce the same DER, and both verifiers receive that DER.
+Timed signing includes DER output. The library uses deterministic RFC 6979
+nonces and produces low-S signatures, while OpenSSL uses randomized nonces.
+Both timed verification paths include DER parsing. The timed operation
+order rotates over ten samples so all five operations occupy each
+position twice. CI runs a short smoke comparison.
+
+On the Ryzen 9 8945HS with GCC 13.3.0 Release and OpenSSL 3.0.13, each
+sample ran 500 operations. Medians are in microseconds per operation.
+
+| CPU | Library sign | Library blinded sign | OpenSSL EVP sign | Library verify | OpenSSL EVP verify |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 2 | 202 | 205 | 221 | 247 | 431 |
+| 4 | 193 | 191 | 217 | 234 | 413 |
+
 ## OpenSSL P-521 ECDH target
 
 The variable-base ECDH target is to meet or beat OpenSSL P-521 on the same

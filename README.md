@@ -51,6 +51,10 @@ fixed-versus-random traces for signing, ECDH, key creation, and keypair tweaks.
 See the [security policy](SECURITY.md) for secret input handling and private
 reporting.
 
+Enable `SECP521R1_BENCHMARKS` to build the paired OpenSSL comparisons for
+[ECDSA signing and verification](docs/parity.md#paired-openssl-ecdsa-benchmark)
+and [raw ECDH](docs/parity.md#openssl-p-521-ecdh-target).
+
 With Clang, its libFuzzer and sanitizer runtimes, and Python 3, use a separate
 build directory to run the encoding fuzzer under AddressSanitizer and
 UndefinedBehaviorSanitizer.
