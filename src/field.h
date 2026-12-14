@@ -64,8 +64,8 @@ void fe_square(fe *out, const fe *a);
 void fe_mul3_sum_diff(fe *out, const fe *a, const fe *b);
 void fe_square_sum_sub_sum(fe *out, const fe *a, const fe *b, const fe *c, const fe *d);
 void fe_square_sub_scaled(fe *out, const fe *a, const fe *b, unsigned shift);
-void fe_mul_sub_square_8(fe *out, const fe *a, const fe *b, const fe *c);
-void fe_scaled_sub(fe *out, const fe *a, unsigned shift, const fe *b);
+/* Y' = alpha * (4*beta - x) - 8*gamma^2 for Jacobian doubling. */
+void fe_jacobian_double_y(fe *out, const fe *alpha, const fe *beta, const fe *x, const fe *gamma);
 void fe_negate(fe *out, const fe *a);
 
 /* Inversion maps zero to zero. Square root returns 1 on success, or 0

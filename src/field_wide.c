@@ -145,25 +145,17 @@ void fe_add(fe *out, const fe *a, const fe *b) {
     partial_carry(out, sums);
 }
 
-static void subtract_words(fe *out, const fe *a, unsigned shift, const fe *b) {
+void fe_sub(fe *out, const fe *a, const fe *b) {
     uint64_t differences[WIDE_LIMBS];
     unsigned i;
 
     /* Add 16p limbwise before subtracting. Each added digit is
      * larger than a limb of b, including at the top. */
     for (i = 0; i < WIDE_LIMBS - 1; ++i) {
-        differences[i] = (a->limb[i] << shift) + 16 * mask_limb - b->limb[i];
+        differences[i] = a->limb[i] + 16 * mask_limb - b->limb[i];
     }
-    differences[WIDE_LIMBS - 1] = (a->limb[WIDE_LIMBS - 1] << shift) + 16 * mask_top - b->limb[WIDE_LIMBS - 1];
+    differences[WIDE_LIMBS - 1] = a->limb[WIDE_LIMBS - 1] + 16 * mask_top - b->limb[WIDE_LIMBS - 1];
     partial_carry(out, differences);
-}
-
-void fe_sub(fe *out, const fe *a, const fe *b) {
-    subtract_words(out, a, 0, b);
-}
-
-void fe_scaled_sub(fe *out, const fe *a, unsigned shift, const fe *b) {
-    subtract_words(out, a, shift, b);
 }
 
 void fe_scale_pow2(fe *out, const fe *a, unsigned shift) {
@@ -265,17 +257,28 @@ void fe_square_sum_sub_sum(fe *out, const fe *a, const fe *b, const fe *c, const
     reduce_wide(out, columns);
 }
 
-void fe_mul_sub_square_8(fe *out, const fe *a, const fe *b, const fe *c) {
+void fe_jacobian_double_y(fe *out, const fe *alpha, const fe *beta, const fe *x, const fe *gamma) {
+    uint64_t difference[WIDE_LIMBS];
     uint128 product[WIDE_LIMBS], square[WIDE_LIMBS];
-    const uint128 unit = (uint128)3 << 68;
+    const uint128 unit = (uint128)9 << 66;
     const uint128 bias = unit * mask_limb;
     unsigned i;
 
-    /* Add unit*(B^9-2), a multiple of p. Each bias digit is close
-     * to 3*2^126, larger than the square column scaled by eight
-     * (< 144*2^120). Adding the product column stays below 2^128. */
-    wide_mul_columns(product, a->limb, b->limb);
-    wide_square_columns(square, c->limb);
+    /* Add 5*(B^9-2) = 10p before subtracting x. With B=2^58,
+     * each digit of the difference is nonnegative and below 21B.
+     * Even double a difference digit fits in a uint64_t. */
+    difference[0] = (beta->limb[0] << 2) + 5 * (mask_limb - 1) - x->limb[0];
+    for (i = 1; i < WIDE_LIMBS; ++i) {
+        difference[i] = (beta->limb[i] << 2) + 5 * mask_limb - x->limb[i];
+    }
+
+    /* A folded column has weight at most 17. The product stays
+     * below 1428*B^2 and the scaled square below 2176*B^2.
+     * The digits of unit*(B^9-2) are at least 2304*B^2 - 2*unit,
+     * so the scaled square fits under the bias in each column.
+     * Adding the product column stays below 4096*B^2 = 2^128. */
+    wide_mul_columns(product, alpha->limb, difference);
+    wide_square_columns(square, gamma->limb);
     product[0] += (bias - unit) - (square[0] << 3);
     for (i = 1; i < WIDE_LIMBS; ++i) {
         product[i] += bias - (square[i] << 3);

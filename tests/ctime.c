@@ -35,8 +35,7 @@ static int check_field(fe a, fe b) {
     fe_mul3_sum_diff(&result, &result, &a);
     fe_square_sum_sub_sum(&result, &result, &b, &a, &b);
     fe_square_sub_scaled(&result, &result, &b, 3);
-    fe_mul_sub_square_8(&result, &result, &b, &a);
-    fe_scaled_sub(&result, &result, 2, &a);
+    fe_jacobian_double_y(&result, &result, &b, &a, &a);
     fe_negate(&result, &result);
     fe_inverse(&result, &result);
     select = fe_sqrt(&result, &result);

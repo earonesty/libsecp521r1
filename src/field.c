@@ -129,20 +129,15 @@ void fe_square_sub_scaled(fe *out, const fe *a, const fe *b, unsigned shift) {
     fe_sub(out, out, &scaled);
 }
 
-void fe_mul_sub_square_8(fe *out, const fe *a, const fe *b, const fe *c) {
-    fe scaled;
+void fe_jacobian_double_y(fe *out, const fe *alpha, const fe *beta, const fe *x, const fe *gamma) {
+    fe difference, square;
 
-    fe_square(&scaled, c);
-    fe_scale_pow2(&scaled, &scaled, 3);
-    fe_mul(out, a, b);
-    fe_sub(out, out, &scaled);
-}
-
-void fe_scaled_sub(fe *out, const fe *a, unsigned shift, const fe *b) {
-    fe scaled;
-
-    fe_scale_pow2(&scaled, a, shift);
-    fe_sub(out, &scaled, b);
+    fe_scale_pow2(&difference, beta, 2);
+    fe_sub(&difference, &difference, x);
+    fe_square(&square, gamma);
+    fe_scale_pow2(&square, &square, 3);
+    fe_mul(out, alpha, &difference);
+    fe_sub(out, out, &square);
 }
 
 #endif

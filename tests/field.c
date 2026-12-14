@@ -69,10 +69,12 @@ static void check_fused(const fe *a, const fe *b, const BIGNUM *x, const BIGNUM 
     check_encoded(&result, want);
     CHECK(BN_mod_sqr(scaled, y, prime, ctx));
     CHECK(BN_mod_lshift(scaled, scaled, 3, prime, ctx));
-    CHECK(BN_mod_mul(want, x, y, prime, ctx));
+    CHECK(BN_mod_lshift(want, y, 2, prime, ctx));
+    CHECK(BN_mod_sub(want, want, x, prime, ctx));
+    CHECK(BN_mod_mul(want, x, want, prime, ctx));
     CHECK(BN_mod_sub(want, want, scaled, prime, ctx));
     result = *b;
-    fe_mul_sub_square_8(&result, a, &result, &result);
+    fe_jacobian_double_y(&result, a, &result, a, &result);
     check_encoded(&result, want);
 
     for (shift = 1; shift <= 3; ++shift) {
@@ -81,10 +83,6 @@ static void check_fused(const fe *a, const fe *b, const BIGNUM *x, const BIGNUM 
         CHECK(BN_mod_sub(want, want, scaled, prime, ctx));
         result = *b;
         fe_square_sub_scaled(&result, a, &result, shift);
-        check_encoded(&result, want);
-        CHECK(BN_mod_sub(want, scaled, x, prime, ctx));
-        result = *a;
-        fe_scaled_sub(&result, b, shift, &result);
         check_encoded(&result, want);
     }
     BN_CTX_end(ctx);
@@ -212,6 +210,7 @@ static void check_wide_bounds(const BIGNUM *prime, BN_CTX *ctx) {
     const uint64_t max = (UINT64_C(1) << 60) - 1;
     const fe a = {{max, max, max, max, max, max, max, max, max}};
     const fe b = {{0, max, 0, max, 0, max, 0, max, 0}};
+    const fe zero = {{0}};
     fe result;
     BIGNUM *x, *y, *word, *want;
     unsigned i;
@@ -256,6 +255,20 @@ static void check_wide_bounds(const BIGNUM *prime, BN_CTX *ctx) {
     check_encoded(&result, want);
     check_fused(&a, &b, x, y, prime, ctx);
     check_fused(&a, &a, x, x, prime, ctx);
+    /* Maximize the wide Y product while contributing no square. */
+    CHECK(BN_mod_sqr(want, x, prime, ctx));
+    CHECK(BN_mod_lshift(want, want, 2, prime, ctx));
+    result = a;
+    fe_jacobian_double_y(&result, &result, &result, &zero, &zero);
+    check_encoded(&result, want);
+    /* Exercise the maximum square with a zero product. */
+    BN_zero(word);
+    CHECK(BN_mod_sqr(want, x, prime, ctx));
+    CHECK(BN_mod_lshift(want, want, 3, prime, ctx));
+    CHECK(BN_mod_sub(want, word, want, prime, ctx));
+    result = a;
+    fe_jacobian_double_y(&result, &zero, &zero, &a, &result);
+    check_encoded(&result, want);
     BN_CTX_end(ctx);
 }
 #endif

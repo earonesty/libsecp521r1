@@ -335,8 +335,8 @@ from 561–566 µs to 537–539 µs and blinded medians from 678–698 µs to
 The Jacobian doubling path also borrows OpenSSL's technique of combining
 scaling and subtraction with wide products before reduction. Its arithmetic
 expressions are shared by both backends. Wide multiplication by a small
-factor scales one operand up front. The fused product subtractions add
-`128p` before subtracting a shifted residue from the product columns.
+factor scales one operand up front. Small shifted residues are subtracted
+after adding `128p` to the product columns.
 The field tests check these operations against BIGNUM, including in-place
 outputs and maximum-width redundant limbs. On the same paired workload
 with six 500-operation samples per run, wide raw medians fell from
@@ -357,6 +357,31 @@ In two runs per build with six 450-operation samples, raw ECDH dropped from
 to 304–305 µs. OpenSSL EVP measured 245–249 µs, leaving a raw ECDH gap of
 about 2.3% in those paired runs. Another series on the same host returned
 higher latencies for both libraries and a 2.8–3.9% raw ECDH gap.
+
+The wide `Y'` calculation now multiplies the loose digits of
+`4β − X' + 10p` directly by `α` before subtracting the scaled square.
+OpenSSL likewise defers the carry pass on this operand. With radix
+`B = 2^58`, its digits are below `21B`, and each resulting
+product column is below `1428B²`. The scaled square is below
+`2176B²` per column. The unsigned bias is a multiple of `p` whose
+digits fit between those square bounds and `2304B²`, so the
+combined columns fit in 128 bits. BIGNUM tests exercise the largest
+redundant limbs with a zero square and with a zero product.
+
+A same-process Release comparison loaded the prior shared build at
+`f8fd84b` and ran the baseline, fused path, and OpenSSL 3.5.10 EVP
+with the same four key and peer fixtures. On the Ryzen 9 8945HS, twenty
+samples of 400 derivations rotated the operation order on each core.
+
+| Compiler and core | Raw before (µs) | Raw fused (µs) | Blinded before (µs) | Blinded fused (µs) | OpenSSL EVP (µs) |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| GCC 13.3.0, CPU 2 | 217.5 | 217.5 | 270.6 | 265.3 | 235.6 |
+| GCC 13.3.0, CPU 4 | 210.4 | 214.2 | 266.7 | 259.7 | 227.9 |
+| Clang 18.1.3, CPU 2 | 226.9 | 228.1 | 278.6 | 282.3 | 230.6 |
+| Clang 18.1.3, CPU 4 | 244.8 | 240.0 | 292.8 | 287.0 | 241.4 |
+
+The GCC blinded path improved on both cores. The raw and Clang
+comparisons varied by core.
 
 The table scan now computes one mask per entry and combines every byte of
 the selected entry before storing it. It visits the same addresses for
@@ -832,8 +857,8 @@ python3 tools/check-coverage.py build-coverage
 
 Use a fresh build directory for each run when comparing coverage, since
 GCC accumulates counters across test runs. On GCC 13.3.0 the wide build
-exercised 1,775 instrumented lines and 539 branch outcomes, and the
-portable build exercised 1,799 lines and 525 branch outcomes.
+exercised 1,771 instrumented lines and 541 branch outcomes, and the
+portable build exercised 1,796 lines and 525 branch outcomes.
 
 ## Context blinding
 

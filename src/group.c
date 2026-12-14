@@ -164,7 +164,7 @@ typedef struct {
 } jacobian_point;
 
 static void jacobian_double(jacobian_point *p) {
-    fe delta, gamma, beta, alpha, difference;
+    fe delta, gamma, beta, alpha;
 
     /* The a=-3 Jacobian doubling formula dbl-2001-b. */
     fe_square(&delta, &p->z);
@@ -173,8 +173,7 @@ static void jacobian_double(jacobian_point *p) {
     fe_mul3_sum_diff(&alpha, &p->x, &delta);
     fe_square_sum_sub_sum(&p->z, &p->y, &p->z, &gamma, &delta);
     fe_square_sub_scaled(&p->x, &alpha, &beta, 3);
-    fe_scaled_sub(&difference, &beta, 2, &p->x);
-    fe_mul_sub_square_8(&p->y, &alpha, &difference, &gamma);
+    fe_jacobian_double_y(&p->y, &alpha, &beta, &p->x, &gamma);
 }
 
 static void jacobian_from_point(jacobian_point *q, fe *z_squared, const point *p) {
