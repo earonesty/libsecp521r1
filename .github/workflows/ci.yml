@@ -16,7 +16,7 @@ jobs:
       fail-fast: false
       matrix:
         backend: [portable, wide]
-        check: [gcc-release, clang-release, clang-sanitizers, gcc-coverage]
+        check: [gcc-release, clang-release, clang-sanitizers, gcc-coverage, linux-arm64]
         include:
           - check: gcc-release
             name: GCC release
@@ -46,7 +46,6 @@ jobs:
           - check: linux-arm64
             name: Linux ARM64 GCC
             runner: ubuntu-24.04-arm
-            backend: wide
             cc: gcc
             config: Release
             cflags: -Werror

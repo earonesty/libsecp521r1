@@ -784,7 +784,7 @@ resulting file byte for byte.
 The pinned libsecp256k1 CI includes native Linux ARM64, Apple Silicon,
 and Windows MSVC builds. The P-521 workflow uses the same CMake and
 CTest entry points on Linux x86-64, Linux ARM64, Apple Silicon, and
-Windows x64. Linux ARM64 runs GCC and Memcheck with the wide backend.
+Windows x64. Linux ARM64 runs GCC and Memcheck with both field backends.
 Apple Clang tests the wide backend in a shared build. MSVC tests static
 and shared builds with automatic selection of the portable backend.
 
