@@ -16,7 +16,7 @@ add_library(secp521r1_arithmetic OBJECT src/field.c src/scalar.c src/group.c src
 target_include_directories(secp521r1_arithmetic PUBLIC src)
 set_target_properties(secp521r1_arithmetic PROPERTIES POSITION_INDEPENDENT_CODE ${BUILD_SHARED_LIBS})
 
-add_library(secp521r1 src/secp521r1.c src/der.c $<TARGET_OBJECTS:secp521r1_arithmetic>)
+add_library(secp521r1 src/secp521r1.c src/der.c src/context.c $<TARGET_OBJECTS:secp521r1_arithmetic>)
 add_library(secp521r1::secp521r1 ALIAS secp521r1)
 target_include_directories(secp521r1
     PRIVATE src
@@ -64,6 +64,9 @@ if(BUILD_TESTING)
     add_executable(test_api tests/api.c)
     target_link_libraries(test_api PRIVATE secp521r1 OpenSSL::Crypto)
     add_test(NAME secp521r1.api COMMAND test_api)
+    add_executable(test_context tests/context.c)
+    target_link_libraries(test_context PRIVATE secp521r1)
+    add_test(NAME secp521r1.context COMMAND test_context)
     add_executable(test_ecdsa tests/ecdsa.c)
     target_link_libraries(test_ecdsa PRIVATE secp521r1 OpenSSL::Crypto)
     add_test(NAME secp521r1.ecdsa COMMAND test_ecdsa)

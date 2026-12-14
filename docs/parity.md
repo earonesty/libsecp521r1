@@ -242,6 +242,34 @@ of five 150-operation samples changed as follows against
 | ECDSA verification | 1,914.2 | 1,949.3 |
 | Raw ECDH | 1,521.3 | 1,530.8 |
 
+## Context blinding
+
+Caller-owned preallocated contexts implement seeded blinding for key
+creation, signing, and ECDH. Obtain the required size and alignment with
+`secp521r1_context_preallocated_size` and
+`secp521r1_context_preallocated_alignment`, and initialize storage with
+`secp521r1_context_preallocated_create`. Call
+`secp521r1_context_randomize` with 32 unpredictable bytes from the
+application's cryptographic RNG, and refresh the context with a fresh seed
+as appropriate for the application's threat model. Destruction clears the
+context. Passing a null seed resets it to the unrandomized state. Context
+mutation requires exclusive access. Multiple operations can read a
+randomized context concurrently.
+
+HMAC-SHA-512 derives independently labeled scalar and projective masks
+and a 128-bit ECDH multiplier. Like the upstream generator path, fixed-base
+operations offset the scalar, evaluate the adjusted multiplication, and
+cancel the offset with a stored correction point. The starting projective
+representation is rescaled during the comb. ECDH also rescales the
+validated peer point and adds a random multiple of the group order to the
+private scalar. This preserves the result because P-521 has cofactor one.
+
+Unseeded and context-free APIs retain the fixed-pattern multiplication
+paths. The randomized paths add masking for these operations. The
+project has yet to perform physical side-channel measurements. Memcheck
+covers tainted seeds and private keys, and integration tests verify that
+outputs match across contexts, reseeding, resets, and context-free calls.
+
 [upstream]: https://github.com/bitcoin-core/secp256k1/tree/6e2c8bc4ecdc6e71dbe7a368f360d8d453ce435d
 [curve]: https://csrc.nist.gov/pubs/sp/800/186/final
 [ecdsa]: https://csrc.nist.gov/pubs/fips/186-5/final

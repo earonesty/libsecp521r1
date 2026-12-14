@@ -103,6 +103,38 @@ void scalar_encode_plus_order(uint8_t bytes[SCALAR_BYTES], const scalar *a) {
     limbs_encode(bytes, raw.limb);
 }
 
+void scalar_encode_blinded(uint8_t bytes[SCALAR_BLINDED_BYTES], const scalar *a,
+                           const uint8_t blind[SCALAR_BLIND_BYTES]) {
+    enum { BLIND_LIMBS = SCALAR_BLIND_BYTES / 4 };
+    scalar raw;
+    uint32_t wide[LIMB_COUNT + BLIND_LIMBS];
+    unsigned i, j;
+
+    scalar_montgomery_mul(&raw, a, &one);
+    for (i = 0; i < LIMB_COUNT; ++i) {
+        wide[i] = raw.limb[i];
+    }
+    for (i = 0; i < BLIND_LIMBS; ++i) {
+        const uint8_t *word = blind + SCALAR_BLIND_BYTES - 4 * (i + 1);
+        const uint32_t digit = ((uint32_t)word[0] << 24) | ((uint32_t)word[1] << 16) |
+                               ((uint32_t)word[2] << 8) | word[3];
+        uint64_t carry = 0;
+
+        for (j = 0; j < LIMB_COUNT; ++j) {
+            carry += (uint64_t)digit * order.limb[j] + wide[i + j];
+            wide[i + j] = (uint32_t)carry;
+            carry >>= LIMB_BITS;
+        }
+        wide[i + LIMB_COUNT] = (uint32_t)carry;
+    }
+    /* a + blind*n < 2^649. The two unused high bytes remain zero. */
+    for (i = 0; i < SCALAR_BLINDED_BYTES; ++i) {
+        bytes[SCALAR_BLINDED_BYTES - 1 - i] = (uint8_t)(wide[i / 4] >> (8 * (i % 4)));
+    }
+    secure_clear(&raw, sizeof(raw));
+    secure_clear(wide, sizeof(wide));
+}
+
 void scalar_add(scalar *out, const scalar *a, const scalar *b) {
     scalar sum;
 

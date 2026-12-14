@@ -3,7 +3,7 @@
 
 #include "limbs.h"
 
-enum { SCALAR_BYTES = LIMB_BYTES };
+enum { SCALAR_BYTES = LIMB_BYTES, SCALAR_BLIND_BYTES = 16, SCALAR_BLINDED_BYTES = SCALAR_BYTES + SCALAR_BLIND_BYTES };
 
 /* Canonical Montgomery residue modulo the group order n, with R = 2^544. */
 typedef struct {
@@ -20,6 +20,10 @@ uint32_t scalar_decode_reduce_check(scalar *out, const uint8_t bytes[SCALAR_BYTE
 void scalar_encode(uint8_t bytes[SCALAR_BYTES], const scalar *a);
 /* Encode the ordinary representative plus n without reducing the sum. */
 void scalar_encode_plus_order(uint8_t bytes[SCALAR_BYTES], const scalar *a);
+/* Encode a + blind*n, without reducing, for multiplication of an
+ * already validated point in the prime-order group. */
+void scalar_encode_blinded(uint8_t bytes[SCALAR_BLINDED_BYTES], const scalar *a,
+                           const uint8_t blind[SCALAR_BLIND_BYTES]);
 
 /* The output may alias any input. Inversion maps zero to zero. */
 void scalar_add(scalar *out, const scalar *a, const scalar *b);

@@ -193,8 +193,7 @@ static void point_mul_window(point *out, point *selected, const point table[16],
     point_add(out, out, selected);
 }
 
-void point_mul(point *out, const point *p, const scalar *k) {
-    uint8_t encoded[SCALAR_BYTES];
+static void point_mul_encoded(point *out, const point *p, const uint8_t *encoded, unsigned length) {
     point table[16], acc, selected;
     unsigned i;
 
@@ -203,19 +202,43 @@ void point_mul(point *out, const point *p, const scalar *k) {
     for (i = 2; i < 16; ++i) {
         point_add(&table[i], &table[i - 1], p);
     }
-    scalar_encode(encoded, k);
-    /* The first byte contains only bit 520. Process the remaining 520
-     * bits in 130 full windows with uniform table access. */
+    /* The first byte of either encoding contains at most one scalar
+     * bit. Process the remaining bytes in full four-bit windows. */
     point_select_table(&acc, table, encoded[0]);
-    for (i = 1; i < SCALAR_BYTES; ++i) {
+    for (i = 1; i < length; ++i) {
         point_mul_window(&acc, &selected, table, encoded[i] >> 4);
         point_mul_window(&acc, &selected, table, encoded[i] & 15u);
     }
     *out = acc;
-    secure_clear(encoded, sizeof(encoded));
     secure_clear(&acc, sizeof(acc));
     secure_clear(&selected, sizeof(selected));
     secure_clear(table, sizeof(table));
+}
+
+void point_mul(point *out, const point *p, const scalar *k) {
+    uint8_t encoded[SCALAR_BYTES];
+
+    scalar_encode(encoded, k);
+    point_mul_encoded(out, p, encoded, sizeof(encoded));
+    secure_clear(encoded, sizeof(encoded));
+}
+
+void point_rescale(point *out, const point *p, const fe *scale) {
+    fe_mul(&out->x, &p->x, scale);
+    fe_mul(&out->y, &p->y, scale);
+    fe_mul(&out->z, &p->z, scale);
+}
+
+void point_mul_blinded(point *out, const point *p, const scalar *k,
+                       const fe *scale, const uint8_t blind[SCALAR_BLIND_BYTES]) {
+    uint8_t encoded[SCALAR_BLINDED_BYTES];
+    point scaled;
+
+    point_rescale(&scaled, p, scale);
+    scalar_encode_blinded(encoded, k, blind);
+    point_mul_encoded(out, &scaled, encoded, sizeof(encoded));
+    secure_clear(encoded, sizeof(encoded));
+    secure_clear(&scaled, sizeof(scaled));
 }
 
 static void point_select_generator(generator_affine *out, unsigned block, uint32_t digit) {
@@ -236,13 +259,14 @@ static void point_select_generator(generator_affine *out, unsigned block, uint32
     secure_clear(&negative_y, sizeof(negative_y));
 }
 
-void point_mul_generator(point *out, const scalar *k) {
+void point_mul_generator_scaled(point *out, const scalar *k, const fe *scale) {
     uint8_t encoded[SCALAR_BYTES];
     scalar recoded;
     generator_affine term;
     point acc = point_infinity;
     unsigned row, block, tooth;
 
+    acc.y = *scale;
     /* With d = k + (2^528-1)/2 mod n, the signed powers of G/2
      * selected by d sum to k*G. Each table row groups six powers
      * spaced 22 bits apart. The iteration step supplies the row shift. */
@@ -270,6 +294,10 @@ void point_mul_generator(point *out, const scalar *k) {
     secure_clear(&term, sizeof(term));
     secure_clear(encoded, sizeof(encoded));
     secure_clear(&recoded, sizeof(recoded));
+}
+
+void point_mul_generator(point *out, const scalar *k) {
+    point_mul_generator_scaled(out, k, &point_infinity.y);
 }
 
 void point_mul_double_var(point *out, const scalar *g, const point *p, const scalar *k) {

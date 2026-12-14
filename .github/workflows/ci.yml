@@ -63,7 +63,7 @@ jobs:
         if: matrix.shared == 'ON'
         run: |
           export LC_ALL=C
-          awk '/^SECP521R1_EXPORT int / {sub(/\(.*/, "", $3); print $3}' include/secp521r1.h | sort > build/expected-symbols.txt
+          awk '/^SECP521R1_EXPORT / {sub(/\(.*/, ""); sub(/.*[ *]/, ""); print}' include/secp521r1.h | sort > build/expected-symbols.txt
           nm -D --defined-only build/libsecp521r1.so | awk '{print $NF}' | sort > build/exported-symbols.txt
           diff -u build/expected-symbols.txt build/exported-symbols.txt
       - name: Verify installed package consumers

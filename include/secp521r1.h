@@ -16,7 +16,8 @@ enum {
     SECP521R1_ECDH_BYTES = 66,
     SECP521R1_SHA512_BYTES = 64,
     SECP521R1_COMPACT_SIGNATURE_BYTES = 132,
-    SECP521R1_DER_SIGNATURE_MAX_BYTES = 139
+    SECP521R1_DER_SIGNATURE_MAX_BYTES = 139,
+    SECP521R1_CONTEXT_SEED_BYTES = 32
 };
 
 typedef enum {
@@ -35,6 +36,25 @@ typedef struct {
     uint8_t data[SECP521R1_COMPACT_SIGNATURE_BYTES];
 } secp521r1_ecdsa_signature;
 
+typedef struct secp521r1_context secp521r1_context;
+
+/* Caller-owned context storage. Create takes untyped storage such as a
+ * malloc allocation with the reported byte capacity and alignment, and
+ * returns null on invalid storage. Destroy clears the
+ * context. A null context is accepted by the context-aware operations
+ * below and selects the default, unrandomized path. */
+SECP521R1_EXPORT size_t secp521r1_context_preallocated_size(void);
+SECP521R1_EXPORT size_t secp521r1_context_preallocated_alignment(void);
+SECP521R1_EXPORT secp521r1_context *secp521r1_context_preallocated_create(void *memory, size_t length);
+SECP521R1_EXPORT void secp521r1_context_preallocated_destroy(secp521r1_context *context);
+
+/* Seed with 32 unpredictable bytes from the caller's cryptographic RNG
+ * before using the context for secret operations. A null seed resets to
+ * the unrandomized state. Read-only operations may share a context.
+ * Randomization and destruction require exclusive access. */
+SECP521R1_EXPORT int secp521r1_context_randomize(secp521r1_context *context,
+                                                const uint8_t seed[SECP521R1_CONTEXT_SEED_BYTES]);
+
 /* Functions return 1 on success and 0 on failure. Secret keys and tweaks
  * are fixed-width, big-endian integers. A secret key must be in [1, n-1].
  * A tweak must be in [0, n-1]. A result of zero is a failure. */
@@ -49,6 +69,9 @@ SECP521R1_EXPORT int secp521r1_ec_seckey_tweak_mul(uint8_t seckey[SECP521R1_SECK
  * writable output when they fail. */
 SECP521R1_EXPORT int secp521r1_ec_pubkey_create(secp521r1_pubkey *out,
                                               const uint8_t seckey[SECP521R1_SECKEY_BYTES]);
+SECP521R1_EXPORT int secp521r1_ec_pubkey_create_with_context(const secp521r1_context *context,
+                                                           secp521r1_pubkey *out,
+                                                           const uint8_t seckey[SECP521R1_SECKEY_BYTES]);
 SECP521R1_EXPORT int secp521r1_ec_pubkey_parse(secp521r1_pubkey *out, const uint8_t *input, size_t length);
 
 /* On entry, *length is the buffer capacity. On success it receives the
@@ -72,6 +95,10 @@ SECP521R1_EXPORT int secp521r1_ec_pubkey_combine(secp521r1_pubkey *out,
  * cleared. Output may alias the secret key buffer. */
 SECP521R1_EXPORT int secp521r1_ecdh_raw(uint8_t out[SECP521R1_ECDH_BYTES], const secp521r1_pubkey *peer,
                                       const uint8_t seckey[SECP521R1_SECKEY_BYTES]);
+SECP521R1_EXPORT int secp521r1_ecdh_raw_with_context(const secp521r1_context *context,
+                                                   uint8_t out[SECP521R1_ECDH_BYTES],
+                                                   const secp521r1_pubkey *peer,
+                                                   const uint8_t seckey[SECP521R1_SECKEY_BYTES]);
 
 /* Compact ECDSA encoding is r || s, each a 66-byte big-endian integer in
  * [1, n-1]. Parsing accepts either S representative. Both functions clear
@@ -104,6 +131,10 @@ SECP521R1_EXPORT int secp521r1_ecdsa_signature_normalize(secp521r1_ecdsa_signatu
 SECP521R1_EXPORT int secp521r1_ecdsa_sign_sha512(secp521r1_ecdsa_signature *out,
                                                const uint8_t digest[SECP521R1_SHA512_BYTES],
                                                const uint8_t seckey[SECP521R1_SECKEY_BYTES]);
+SECP521R1_EXPORT int secp521r1_ecdsa_sign_sha512_with_context(const secp521r1_context *context,
+                                                            secp521r1_ecdsa_signature *out,
+                                                            const uint8_t digest[SECP521R1_SHA512_BYTES],
+                                                            const uint8_t seckey[SECP521R1_SECKEY_BYTES]);
 SECP521R1_EXPORT int secp521r1_ecdsa_verify_sha512(const secp521r1_ecdsa_signature *signature,
                                                  const uint8_t digest[SECP521R1_SHA512_BYTES],
                                                  const secp521r1_pubkey *key);
@@ -114,6 +145,9 @@ SECP521R1_EXPORT int secp521r1_ecdsa_verify_sha512(const secp521r1_ecdsa_signatu
 SECP521R1_EXPORT int secp521r1_ecdsa_sign_recoverable_sha512(secp521r1_ecdsa_signature *out, int *recovery_id,
                                                            const uint8_t digest[SECP521R1_SHA512_BYTES],
                                                            const uint8_t seckey[SECP521R1_SECKEY_BYTES]);
+SECP521R1_EXPORT int secp521r1_ecdsa_sign_recoverable_sha512_with_context(
+    const secp521r1_context *context, secp521r1_ecdsa_signature *out, int *recovery_id,
+    const uint8_t digest[SECP521R1_SHA512_BYTES], const uint8_t seckey[SECP521R1_SECKEY_BYTES]);
 
 /* Recover the public key selected by an ECDSA signature and its recovery
  * identifier. The identifier is tied to the supplied S representative.

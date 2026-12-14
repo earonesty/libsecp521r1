@@ -14,6 +14,11 @@ recovery identifier. See the [public header](include/secp521r1.h) for input
 lengths and failure behavior. Release verification is pending and the
 development API may change.
 
+For blinding during secret operations, create a preallocated context, seed it
+with 32 fresh bytes from a cryptographic RNG, and use the context-aware
+entry points. Context randomization preserves public keys, shared secrets,
+and deterministic signatures. [Context and blinding details](docs/parity.md#context-blinding)
+
 Build and run the tests with CMake 3.22 or newer, a C99 compiler, and OpenSSL 3
 development headers. OpenSSL is used by the test executable.
 

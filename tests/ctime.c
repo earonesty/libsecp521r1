@@ -117,6 +117,34 @@ static int check_api(uint8_t key_byte) {
     return 1;
 }
 
+static int check_context(void) {
+    const size_t size = secp521r1_context_preallocated_size();
+    uint8_t seed[SECP521R1_CONTEXT_SEED_BYTES] = {1};
+    uint8_t key[SECP521R1_SECKEY_BYTES] = {0};
+    uint8_t test_key[SECP521R1_SECKEY_BYTES] = {0};
+    uint8_t secret[SECP521R1_ECDH_BYTES], digest[SECP521R1_SHA512_BYTES] = {3};
+    secp521r1_pubkey peer, generated;
+    secp521r1_ecdsa_signature signature;
+    int recovery_id, ok;
+    void *storage = malloc(size);
+    secp521r1_context *context = secp521r1_context_preallocated_create(storage, size);
+
+    key[sizeof(key) - 1] = 3;
+    test_key[sizeof(test_key) - 1] = 7;
+    ok = context != NULL && secp521r1_ec_pubkey_create(&peer, test_key) &&
+        mark_secret(seed, sizeof(seed)) && mark_secret(key, sizeof(key)) &&
+        secp521r1_context_randomize(context, seed);
+    if (ok) {
+        (void)secp521r1_ec_pubkey_create_with_context(context, &generated, key);
+        (void)secp521r1_ecdh_raw_with_context(context, secret, &peer, key);
+        (void)secp521r1_ecdsa_sign_sha512_with_context(context, &signature, digest, key);
+        (void)secp521r1_ecdsa_sign_recoverable_sha512_with_context(context, &signature, &recovery_id, digest, key);
+    }
+    secp521r1_context_preallocated_destroy(context);
+    free(storage);
+    return ok;
+}
+
 int main(void) {
     const fe values[] = {
         {{0}},
@@ -146,6 +174,6 @@ int main(void) {
             }
         }
     }
-    return check_group(0) && check_group(1) && check_api(0) && check_api(3)
+    return check_group(0) && check_group(1) && check_api(0) && check_api(3) && check_context()
         ? EXIT_SUCCESS : EXIT_FAILURE;
 }

@@ -129,6 +129,32 @@ static void check_inverse(const BIGNUM *x, const BIGNUM *n, BN_CTX *ctx) {
     BN_CTX_end(ctx);
 }
 
+static void check_blinded_encoding(const BIGNUM *x, const BIGNUM *n, BN_CTX *ctx) {
+    uint8_t blind[3][SCALAR_BLIND_BYTES] = {{0}};
+    uint8_t actual[SCALAR_BLINDED_BYTES], expected[SCALAR_BLINDED_BYTES];
+    scalar value;
+    BIGNUM *multiple, *wide;
+    unsigned i;
+
+    BN_CTX_start(ctx);
+    multiple = BN_CTX_get(ctx);
+    wide = BN_CTX_get(ctx);
+    CHECK(wide != NULL);
+    blind[1][sizeof(blind[1]) - 1] = 1;
+    memset(blind[2], 0xff, sizeof(blind[2]));
+    decode_bn(&value, x);
+    for (i = 0; i < sizeof(blind) / sizeof(blind[0]); ++i) {
+        ++test_case;
+        scalar_encode_blinded(actual, &value, blind[i]);
+        CHECK(BN_bin2bn(blind[i], sizeof(blind[i]), multiple) != NULL);
+        CHECK(BN_mul(wide, multiple, n, ctx));
+        CHECK(BN_add(wide, wide, x));
+        CHECK(BN_bn2binpad(wide, expected, sizeof(expected)) == SCALAR_BLINDED_BYTES);
+        CHECK(memcmp(actual, expected, sizeof(actual)) == 0);
+    }
+    BN_CTX_end(ctx);
+}
+
 int main(void) {
     EC_GROUP *group = EC_GROUP_new_by_curve_name(NID_secp521r1);
     BN_CTX *ctx = BN_CTX_new();
@@ -168,6 +194,7 @@ int main(void) {
             check_pair(edges[i], edges[j], n, half, ctx);
         }
         check_inverse(edges[i], n, ctx);
+        check_blinded_encoding(edges[i], n, ctx);
     }
     CHECK(BN_copy(x, n) != NULL);
     for (i = 0; i < 2; ++i) {

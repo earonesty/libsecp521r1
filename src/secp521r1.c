@@ -1,5 +1,6 @@
 #include "secp521r1.h"
 #include "clear.h"
+#include "context.h"
 #include "group.h"
 #include "nonce.h"
 
@@ -109,7 +110,8 @@ int secp521r1_ec_seckey_tweak_mul(uint8_t seckey[SECP521R1_SECKEY_BYTES],
     return seckey_tweak(seckey, tweak, scalar_mul);
 }
 
-int secp521r1_ec_pubkey_create(secp521r1_pubkey *out, const uint8_t seckey[SECP521R1_SECKEY_BYTES]) {
+int secp521r1_ec_pubkey_create_with_context(const secp521r1_context *context, secp521r1_pubkey *out,
+                                          const uint8_t seckey[SECP521R1_SECKEY_BYTES]) {
     scalar key;
     point result;
     uint32_t valid;
@@ -122,12 +124,16 @@ int secp521r1_ec_pubkey_create(secp521r1_pubkey *out, const uint8_t seckey[SECP5
         return 0;
     }
     valid = secret_key_decode(&key, seckey);
-    point_mul_generator(&result, &key);
+    context_mul_generator(&result, context, &key);
     valid &= pubkey_store_point(out, &result);
     mask_bytes(out->data, sizeof(out->data), valid);
     secure_clear(&key, sizeof(key));
     secure_clear(&result, sizeof(result));
     return (int)valid;
+}
+
+int secp521r1_ec_pubkey_create(secp521r1_pubkey *out, const uint8_t seckey[SECP521R1_SECKEY_BYTES]) {
+    return secp521r1_ec_pubkey_create_with_context(NULL, out, seckey);
 }
 
 int secp521r1_ec_pubkey_parse(secp521r1_pubkey *out, const uint8_t *input, size_t length) {
@@ -238,8 +244,8 @@ int secp521r1_ec_pubkey_combine(secp521r1_pubkey *out, const secp521r1_pubkey *c
     return (int)pubkey_store_point(out, &sum);
 }
 
-int secp521r1_ecdh_raw(uint8_t out[SECP521R1_ECDH_BYTES], const secp521r1_pubkey *peer,
-                       const uint8_t seckey[SECP521R1_SECKEY_BYTES]) {
+int secp521r1_ecdh_raw_with_context(const secp521r1_context *context, uint8_t out[SECP521R1_ECDH_BYTES],
+                                   const secp521r1_pubkey *peer, const uint8_t seckey[SECP521R1_SECKEY_BYTES]) {
     scalar key;
     point shared;
     fe x, y;
@@ -253,7 +259,7 @@ int secp521r1_ecdh_raw(uint8_t out[SECP521R1_ECDH_BYTES], const secp521r1_pubkey
         return 0;
     }
     valid = secret_key_decode(&key, seckey);
-    point_mul(&shared, &shared, &key);
+    context_mul_peer(&shared, context, &shared, &key);
     valid &= point_to_affine(&x, &y, &shared);
     fe_encode(out, &x);
     mask_bytes(out, SECP521R1_ECDH_BYTES, valid);
@@ -262,6 +268,11 @@ int secp521r1_ecdh_raw(uint8_t out[SECP521R1_ECDH_BYTES], const secp521r1_pubkey
     secure_clear(&x, sizeof(x));
     secure_clear(&y, sizeof(y));
     return (int)valid;
+}
+
+int secp521r1_ecdh_raw(uint8_t out[SECP521R1_ECDH_BYTES], const secp521r1_pubkey *peer,
+                       const uint8_t seckey[SECP521R1_SECKEY_BYTES]) {
+    return secp521r1_ecdh_raw_with_context(NULL, out, peer, seckey);
 }
 
 static uint32_t signature_decode(scalar *r, scalar *s, const uint8_t *encoded) {
@@ -365,13 +376,14 @@ static uint32_t point_x_scalar(scalar *out, uint32_t *recovery_id, const point *
     return finite;
 }
 
-static uint32_t sign_candidate(scalar *r, scalar *s, uint32_t *recovery_id,
-                               const scalar *key, const scalar *digest, const scalar *k) {
+static uint32_t sign_candidate(const secp521r1_context *context, scalar *r, scalar *s,
+                               uint32_t *recovery_id, const scalar *key, const scalar *digest,
+                               const scalar *k) {
     point ephemeral;
     scalar inverse;
     uint32_t finite;
 
-    point_mul_generator(&ephemeral, k);
+    context_mul_generator(&ephemeral, context, k);
     finite = point_x_scalar(r, recovery_id, &ephemeral);
     scalar_inverse(&inverse, k);
     scalar_mul(s, r, key);
@@ -392,8 +404,8 @@ static int disclose_retry_result(uint32_t flag) {
     return (int)flag;
 }
 
-static int ecdsa_sign(secp521r1_ecdsa_signature *out, int *recovery_id,
-                      const uint8_t *digest, const uint8_t *seckey) {
+static int ecdsa_sign(const secp521r1_context *context, secp521r1_ecdsa_signature *out,
+                      int *recovery_id, const uint8_t *digest, const uint8_t *seckey) {
     static const uint8_t one[SCALAR_BYTES] = {[SCALAR_BYTES - 1] = 1};
     uint8_t encoded[SCALAR_BYTES];
     scalar key, fallback, message, k, r, s;
@@ -420,7 +432,8 @@ static int ecdsa_sign(secp521r1_ecdsa_signature *out, int *recovery_id,
         rfc6979_nonce_generate(&nonce, encoded);
         success = secret_key_decode(&k, encoded);
         if (disclose_retry_result(success)) {
-            success = sign_candidate(&r, &s, recovery_id != NULL ? &candidate_id : NULL, &key, &message, &k);
+            success = sign_candidate(context, &r, &s, recovery_id != NULL ? &candidate_id : NULL,
+                                     &key, &message, &k);
             if (disclose_retry_result(success)) {
                 break;
             }
@@ -444,19 +457,32 @@ static int ecdsa_sign(secp521r1_ecdsa_signature *out, int *recovery_id,
 
 int secp521r1_ecdsa_sign_sha512(secp521r1_ecdsa_signature *out, const uint8_t digest[SECP521R1_SHA512_BYTES],
                                const uint8_t seckey[SECP521R1_SECKEY_BYTES]) {
-    return ecdsa_sign(out, NULL, digest, seckey);
+    return secp521r1_ecdsa_sign_sha512_with_context(NULL, out, digest, seckey);
+}
+
+int secp521r1_ecdsa_sign_sha512_with_context(const secp521r1_context *context,
+                                            secp521r1_ecdsa_signature *out,
+                                            const uint8_t digest[SECP521R1_SHA512_BYTES],
+                                            const uint8_t seckey[SECP521R1_SECKEY_BYTES]) {
+    return ecdsa_sign(context, out, NULL, digest, seckey);
 }
 
 int secp521r1_ecdsa_sign_recoverable_sha512(secp521r1_ecdsa_signature *out, int *recovery_id,
                                            const uint8_t digest[SECP521R1_SHA512_BYTES],
                                            const uint8_t seckey[SECP521R1_SECKEY_BYTES]) {
+    return secp521r1_ecdsa_sign_recoverable_sha512_with_context(NULL, out, recovery_id, digest, seckey);
+}
+
+int secp521r1_ecdsa_sign_recoverable_sha512_with_context(const secp521r1_context *context,
+    secp521r1_ecdsa_signature *out, int *recovery_id, const uint8_t digest[SECP521R1_SHA512_BYTES],
+    const uint8_t seckey[SECP521R1_SECKEY_BYTES]) {
     if (recovery_id == NULL) {
         if (out != NULL) {
             memset(out, 0, sizeof(*out));
         }
         return 0;
     }
-    return ecdsa_sign(out, recovery_id, digest, seckey);
+    return ecdsa_sign(context, out, recovery_id, digest, seckey);
 }
 
 int secp521r1_ecdsa_verify_sha512(const secp521r1_ecdsa_signature *signature,
