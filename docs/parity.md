@@ -739,6 +739,37 @@ changes are calculated from the corresponding samples in each run.
 With both library blinding mechanisms enabled, derivation remained
 8–18% slower than OpenSSL EVP on this host.
 
+### Linux x86-64 assembly
+
+Wide Linux x86-64 builds with GCC or Clang include two
+[s2n-bignum P-521 routines][s2n-p521]. The CPU feature check is public
+and requires both BMI2 and ADX. Set `-DSECP521R1_X86_64_ASM=OFF` to build
+the C implementation on the same toolchain for an isolated comparison.
+
+The early windows use assembly doubling and mixed addition. The
+public window cutoff described above excludes infinity, equal points,
+and opposite points in those additions. The accumulator keeps its
+projective scale when adding a term from the affine table. The late
+windows retain C addition with constant-time exception handling.
+Their assembly doubling substitutes a finite point for an infinity
+input and restores infinity with a mask after the five doublings.
+Both paths use the same scalar representation and blinding.
+
+On a Ryzen 9 8945HS with wide Release builds and optimized OpenSSL
+3.5.10, the same source was built with assembly set to `AUTO` and
+`OFF`. Each isolated run used 20 samples of 700 derivations. The
+medians are in microseconds per derivation.
+
+| Compiler and core | C raw | Assembly raw | C blinded | Assembly blinded | OpenSSL EVP | Paired blinded change |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| GCC 13.3.0, CPU 2 | 201.0 | 180.8 | 246.9 | 226.9 | 224.5 | −7.53% |
+| GCC 13.3.0, CPU 4 | 204.9 | 180.7 | 245.7 | 227.6 | 224.4 | −8.11% |
+| Clang 18.1.3, CPU 2 | 216.7 | 184.9 | 263.0 | 230.4 | 226.2 | −12.36% |
+| Clang 18.1.3, CPU 4 | 217.4 | 185.5 | 263.7 | 231.1 | 224.4 | −11.66% |
+
+The blinded assembly-backed path remained 1–3% slower than OpenSSL EVP
+in these measurements.
+
 ## Fixed-base multiplication
 
 Key creation and signing use a signed comb with four blocks, six teeth, and
@@ -948,6 +979,8 @@ CTest entry points on Linux x86-64, Linux ARM64, Apple Silicon, and
 Windows x64. Linux ARM64 runs GCC and Memcheck with both field backends.
 Apple Clang tests the wide backend in a shared build. MSVC tests static
 and shared builds with automatic selection of the portable backend.
+Linux x86-64 wide release jobs exercise the default assembly-enabled
+build. The sanitizer and coverage jobs instrument the C code.
 
 Linux setup uses the runner's Ubuntu mirror first. If an index refresh
 or package download fails or takes more than two minutes, it retries
@@ -985,7 +1018,8 @@ check also fails when counter files are missing. CI applies it to both
 field backends.
 
 ```sh
-CFLAGS=--coverage cmake -S . -B build-coverage -DCMAKE_BUILD_TYPE=Debug -DSECP521R1_FIELD_BACKEND=wide
+CFLAGS=--coverage cmake -S . -B build-coverage -DCMAKE_BUILD_TYPE=Debug \
+    -DSECP521R1_FIELD_BACKEND=wide -DSECP521R1_X86_64_ASM=OFF
 cmake --build build-coverage --parallel
 ctest --test-dir build-coverage --output-on-failure
 python3 tools/check-coverage.py build-coverage
@@ -993,8 +1027,8 @@ python3 tools/check-coverage.py build-coverage
 
 Use a fresh build directory for each run when comparing coverage, since
 GCC accumulates counters across test runs. On GCC 13.3.0 the wide build
-exercised 1,881 instrumented lines and 641 branch outcomes, and the
-portable build exercised 1,929 lines and 601 branch outcomes.
+exercised 1,885 instrumented lines and 641 branch outcomes, and the
+portable build exercised 1,933 lines and 601 branch outcomes.
 
 ## Context blinding
 
@@ -1138,6 +1172,7 @@ blinded for ECDH (GCC 13.3.0, CPU 2, seed 3253, 20,000 samples each).
 [modinv32]: https://github.com/bitcoin-core/secp256k1/blob/6e2c8bc4ecdc6e71dbe7a368f360d8d453ce435d/src/modinv32_impl.h
 [safegcd]: https://troll.iis.sinica.edu.tw/by-publ/recent/safegcd.pdf#page=27
 [openssl-p521]: https://github.com/openssl/openssl/blob/openssl-3.0.13/crypto/ec/ecp_nistp521.c
+[s2n-p521]: https://github.com/awslabs/s2n-bignum/tree/aa59eba476b9f08fd1f09b6db5ede656f2f48eb0/x86/p521
 [jacobian-double]: https://www.hyperelliptic.org/EFD/g1p/auto-shortw-jacobian-3.html#doubling-dbl-2001-b
 [jacobian-add]: https://www.hyperelliptic.org/EFD/g1p/auto-shortw-jacobian.html#addition-add-1998-cmo-2
 [bip340]: https://bips.dev/340/

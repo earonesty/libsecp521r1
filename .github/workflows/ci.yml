@@ -37,12 +37,14 @@ jobs:
             config: Debug
             cflags: -Werror
             fuzz: 'ON'
+            asm: 'OFF'
           - check: gcc-coverage
             name: GCC coverage
             cc: gcc
             config: Debug
             cflags: -Werror --coverage
             coverage: true
+            asm: 'OFF'
           - check: linux-arm64
             name: Linux ARM64 GCC
             runner: ubuntu-24.04-arm
@@ -137,6 +139,7 @@ jobs:
           -DSECP521R1_FUZZ_TESTS=${{ matrix.fuzz || 'OFF' }}
           -DBUILD_SHARED_LIBS=${{ matrix.shared || 'OFF' }}
           -DSECP521R1_FIELD_BACKEND=${{ matrix.backend }}
+          -DSECP521R1_X86_64_ASM=${{ matrix.asm || 'AUTO' }}
           -DSECP521R1_BENCHMARKS=ON
       - run: cmake --build build --config ${{ matrix.config }} --parallel
       - run: ctest --test-dir build -C ${{ matrix.config }} --parallel 2 --output-on-failure

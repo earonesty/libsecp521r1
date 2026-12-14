@@ -459,6 +459,19 @@ static uint32_t secret_point_window(const uint8_t *encoded, unsigned length, uns
     return (word >> shift) & ((1u << SECRET_POINT_WIDTH) - 1u);
 }
 
+static uint32_t secret_point_index(const uint8_t *encoded, unsigned length, unsigned row,
+                                   uint32_t first, uint32_t *negate) {
+    const uint32_t digit = secret_point_window(encoded, length, (row - 1) * SECRET_POINT_WIDTH + 1)
+        | (first << (SECRET_POINT_WIDTH - 1));
+
+    *negate = (digit >> (SECRET_POINT_WIDTH - 1)) ^ 1u;
+    return (digit ^ (0u - *negate)) & (SECRET_POINT_ENTRIES - 1u);
+}
+
+#ifdef SECP521R1_X86_64_ASM
+#include "x86_64/group_native.inc"
+#endif
+
 static void point_mul_encoded(point *out, const point *p, const uint8_t *encoded, unsigned length) {
     /* Both scalar encodings use one bit of the first byte. */
     const unsigned bits = 8u * length - 7u;
@@ -472,20 +485,38 @@ static void point_mul_encoded(point *out, const point *p, const uint8_t *encoded
     const fe *zinv = NULL;
 #else
     const fe *zinv = &inverse_z;
+    const unsigned checked_windows = (bits - 520u + SECRET_POINT_WIDTH - 1) / SECRET_POINT_WIDTH;
 #endif
-    unsigned row;
+    unsigned row = windows;
+#ifdef SECP521R1_X86_64_ASM
+    const int native = jacobian_native_available();
+    uint32_t base_infinity = 0;
+    point finite_base;
+
+    if (native) {
+        /* The native prefix requires a finite base. Keep a fixed
+         * schedule on infinity and restore it at the end. */
+        base_infinity = point_is_infinity(p);
+        point_select(&finite_base, p, &point_generator, base_infinity);
+        p = &finite_base;
+    }
+#endif
 
     jacobian_odd_multiples(table, p, &common_z, &inverse_z);
     /* For B bits rounded to whole windows, split floor(k/2)+2^(B-1)
      * into digits d. The signed digits 2d-31 reconstruct k if it is
      * odd and k+1 otherwise. Insert the high bit and subtract P for
      * even k in fixed time. No reduction modulo the order is needed. */
-    for (row = windows; row != 0; --row) {
+#ifdef SECP521R1_X86_64_ASM
+    if (native) {
+        jacobian_native_prefix(&acc, table, &common_z, zinv, encoded, length, windows, checked_windows);
+        row = checked_windows;
+    }
+#endif
+    for (; row != 0; --row) {
         const uint32_t first = (uint32_t)(row == windows);
-        const uint32_t digit = secret_point_window(encoded, length, (row - 1) * SECRET_POINT_WIDTH + 1)
-            | (first << (SECRET_POINT_WIDTH - 1));
-        const uint32_t negate = (digit >> (SECRET_POINT_WIDTH - 1)) ^ 1u;
-        const uint32_t index = (digit ^ (0u - negate)) & (SECRET_POINT_ENTRIES - 1u);
+        uint32_t negate;
+        const uint32_t index = secret_point_index(encoded, length, row, first, &negate);
 
         /* With r windows below this row, the integer represented by the
          * signed digits has the form 32^r*(A+d)+L with |L| < 32^r.
@@ -496,7 +527,7 @@ static void point_mul_encoded(point *out, const point *p, const uint8_t *encoded
 #ifdef SECP521R1_TEST_EXHAUSTIVE
         const int check_exceptions = 1;
 #else
-        const int check_exceptions = bits > 520 + (row - 1) * SECRET_POINT_WIDTH;
+        const int check_exceptions = row <= checked_windows;
 #endif
 
         jacobian_select_table(&selected, table, &common_z, index, check_exceptions);
@@ -504,7 +535,14 @@ static void point_mul_encoded(point *out, const point *p, const uint8_t *encoded
         if (row == windows) {
             acc = selected.base.p;
         } else {
-            jacobian_double_window(&acc);
+#ifdef SECP521R1_X86_64_ASM
+            if (native) {
+                jacobian_native_double_window(&acc, &selected.base.p);
+            } else
+#endif
+            {
+                jacobian_double_window(&acc);
+            }
             if (check_exceptions) {
                 jacobian_add_term(&acc, &acc, &selected, zinv);
             } else {
@@ -516,6 +554,12 @@ static void point_mul_encoded(point *out, const point *p, const uint8_t *encoded
     point_select(&correction, &correction, &point_infinity, encoded[length - 1] & 1u);
     jacobian_to_point(&homogeneous, &acc);
     point_add(out, &homogeneous, &correction);
+#ifdef SECP521R1_X86_64_ASM
+    if (native) {
+        point_select(out, out, &point_infinity, base_infinity);
+        secure_clear(&finite_base, sizeof(finite_base));
+    }
+#endif
     secure_clear(&common_z, sizeof(common_z));
     secure_clear(&inverse_z, sizeof(inverse_z));
     secure_clear(&acc, sizeof(acc));

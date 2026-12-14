@@ -11,6 +11,8 @@ option(SECP521R1_CTIME_TESTS "Run secret-data checks under Valgrind Memcheck" OF
 option(SECP521R1_TIMING_TESTS "Build the statistical timing sample collector" OFF)
 option(SECP521R1_BENCHMARKS "Build standalone benchmarks" OFF)
 option(SECP521R1_FUZZ_TESTS "Build and run Clang libFuzzer tests with ASan and UBSan" OFF)
+set(SECP521R1_X86_64_ASM "AUTO" CACHE STRING "Linux x86-64 variable-base assembly (AUTO, ON, or OFF)")
+set_property(CACHE SECP521R1_X86_64_ASM PROPERTY STRINGS AUTO ON OFF)
 set(CMAKE_C_STANDARD 99)
 set(CMAKE_C_STANDARD_REQUIRED ON)
 set(CMAKE_C_EXTENSIONS OFF)
@@ -57,7 +59,42 @@ target_include_directories(secp521r1_arithmetic PUBLIC src)
 if(field_backend STREQUAL "wide")
     target_compile_definitions(secp521r1_arithmetic PRIVATE SECP521R1_WIDE_SCALAR)
 endif()
+if(NOT SECP521R1_X86_64_ASM MATCHES "^(AUTO|ON|OFF)$")
+    message(FATAL_ERROR "SECP521R1_X86_64_ASM must be AUTO, ON, or OFF")
+endif()
+set(x86_64_asm OFF)
+if(NOT SECP521R1_X86_64_ASM STREQUAL "OFF" AND
+   CMAKE_SYSTEM_NAME STREQUAL "Linux" AND
+   CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|amd64|AMD64)$" AND
+   CMAKE_SIZEOF_VOID_P EQUAL 8 AND
+   CMAKE_C_COMPILER_ID MATCHES "^(GNU|Clang)$" AND
+   field_backend STREQUAL "wide")
+    set(x86_64_asm ON)
+endif()
+if(SECP521R1_X86_64_ASM STREQUAL "ON" AND NOT x86_64_asm)
+    message(FATAL_ERROR "SECP521R1_X86_64_ASM requires Linux x86-64, GCC or Clang, and the wide field backend")
+endif()
+message(STATUS "libsecp521r1 x86-64 assembly: ${x86_64_asm}")
+
 add_library(secp521r1_group OBJECT src/group.c)
+if(x86_64_asm)
+    if(NOT CMAKE_ASM_COMPILER)
+        # Use the same compiler driver and target for the C and assembly sources.
+        set(CMAKE_ASM_COMPILER "${CMAKE_C_COMPILER}")
+    endif()
+    if(CMAKE_C_COMPILER_TARGET AND NOT CMAKE_ASM_COMPILER_TARGET)
+        set(CMAKE_ASM_COMPILER_TARGET "${CMAKE_C_COMPILER_TARGET}")
+    endif()
+    enable_language(ASM)
+    target_sources(secp521r1_group PRIVATE
+        src/x86_64/s2n-bignum/p521_jdouble.S
+        src/x86_64/s2n-bignum/p521_jmixadd.S)
+    target_compile_definitions(secp521r1_group PRIVATE
+        $<$<COMPILE_LANGUAGE:C>:SECP521R1_X86_64_ASM>
+        $<$<COMPILE_LANGUAGE:ASM>:S2N_BN_HIDE_SYMBOLS;p521_jdouble=secp521r1_x86_jdouble;p521_jmixadd=secp521r1_x86_jmixadd>)
+    install(FILES src/x86_64/s2n-bignum/LICENSE src/x86_64/s2n-bignum/NOTICE
+        DESTINATION "${CMAKE_INSTALL_DATADIR}/licenses/libsecp521r1/s2n-bignum")
+endif()
 set_target_properties(secp521r1_arithmetic secp521r1_group PROPERTIES POSITION_INDEPENDENT_CODE ${BUILD_SHARED_LIBS})
 
 add_library(secp521r1 src/secp521r1.c src/der.c src/context.c
@@ -73,7 +110,7 @@ generate_export_header(secp521r1 EXPORT_FILE_NAME include/secp521r1_export.h)
 foreach(target IN ITEMS secp521r1_arithmetic secp521r1_group secp521r1)
     set_target_properties(${target} PROPERTIES C_VISIBILITY_PRESET hidden)
     target_compile_options(${target} PRIVATE
-        $<$<C_COMPILER_ID:GNU,Clang,AppleClang>:-Wall;-Wextra;-Wconversion;-Wshadow;-Wpedantic>)
+        $<$<COMPILE_LANG_AND_ID:C,GNU,Clang,AppleClang>:-Wall;-Wextra;-Wconversion;-Wshadow;-Wpedantic>)
 endforeach()
 
 install(TARGETS secp521r1 EXPORT secp521r1-targets
