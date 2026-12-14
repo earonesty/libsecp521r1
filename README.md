@@ -86,7 +86,16 @@ cmake --install build --prefix "$PWD/build/install"
 
 Consumers can add the installation prefix to `CMAKE_PREFIX_PATH` and link
 against the CMake target `secp521r1::secp521r1`. The installation also provides
-the `libsecp521r1` pkg-config module. [Public-key example](examples/pubkey.c)
+the `libsecp521r1` pkg-config module.
+
+- [Public-key encoding](examples/pubkey.c) creates and serializes a compressed SEC 1 key.
+- [Raw ECDH](examples/ecdh.c) exchanges compressed public keys and checks the shared x coordinate against a known answer. Applications pass that output to their authenticated protocol's key derivation function.
+- [ECDSA with DER](examples/ecdsa.c) signs a precomputed SHA-512 digest, serializes and parses the signature, and verifies the digest.
+
+The examples use public fixtures and build without OpenSSL. Applications
+perform secret operations with private keys and randomized contexts.
+The [context documentation](docs/parity.md#context-blinding) covers seeding
+and storage.
 
 See [the parity checklist](docs/parity.md) for the upstream pin, reference
 commands, and evidence required for a release.

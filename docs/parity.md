@@ -969,10 +969,13 @@ Windows x64. Linux ARM64 runs GCC and Memcheck with both field backends.
 Apple Clang tests the wide backend in a shared build. MSVC tests static
 and shared builds with automatic selection of the portable backend.
 
-Release jobs compile and run the public-key example as a C and C++11
-consumer against the installed CMake package. Linux and macOS also
-exercise the installed pkg-config module. Shared jobs compare their
-export tables with the public header.
+The pinned libsecp256k1 [example suite][upstream-examples] includes ECDH and
+ECDSA. P-521's corresponding examples exercise compressed key exchange,
+raw ECDH against a known answer, and DER ECDSA with a changed-digest
+rejection. Release jobs compile and run them alongside the public-key
+encoding example as C and C++11 consumers of the installed CMake package.
+Linux and macOS also run all three with the installed pkg-config module.
+Shared jobs compare their export tables with the public header.
 
 ## ECDSA signing retries
 
@@ -1140,6 +1143,7 @@ blinded for ECDH (GCC 13.3.0, CPU 2, seed 3253, 20,000 samples each).
 [upstream-ecdh]: https://github.com/bitcoin-core/secp256k1/blob/6e2c8bc4ecdc6e71dbe7a368f360d8d453ce435d/include/secp256k1_ecdh.h
 [upstream-odd-table]: https://github.com/bitcoin-core/secp256k1/blob/6e2c8bc4ecdc6e71dbe7a368f360d8d453ce435d/src/ecmult_impl.h#L73-L110
 [upstream-ecmult-const]: https://github.com/bitcoin-core/secp256k1/blob/6e2c8bc4ecdc6e71dbe7a368f360d8d453ce435d/src/tests.c#L4934-L4941
+[upstream-examples]: https://github.com/bitcoin-core/secp256k1/tree/6e2c8bc4ecdc6e71dbe7a368f360d8d453ce435d/examples
 [openssl-35]: https://github.com/openssl/openssl/releases/tag/openssl-3.5.10
 [dlmopen]: https://man7.org/linux/man-pages/man3/dlopen.3.html
 [upstream-nonce]: https://github.com/bitcoin-core/secp256k1/blob/6e2c8bc4ecdc6e71dbe7a368f360d8d453ce435d/include/secp256k1.h#L682-L712
