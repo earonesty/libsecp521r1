@@ -22,7 +22,7 @@ if(SECP521R1_FUZZ_TESTS)
     if(SECP521R1_CTIME_TESTS)
         message(FATAL_ERROR "Run ASan fuzz tests and Valgrind Memcheck in separate builds")
     endif()
-    add_compile_options(-fsanitize=fuzzer-no-link,address,undefined
+    add_compile_options($<$<CONFIG:Debug>:-O1> -fsanitize=fuzzer-no-link,address,undefined
         -fno-sanitize-recover=all -fno-omit-frame-pointer)
     add_link_options(-fsanitize=address,undefined)
 endif()
@@ -186,12 +186,17 @@ if(BUILD_TESTING)
     endforeach()
 
     if(SECP521R1_FUZZ_TESTS)
-        add_executable(fuzz_encodings tests/fuzz_encodings.c)
-        target_link_libraries(fuzz_encodings PRIVATE secp521r1)
-        target_link_options(fuzz_encodings PRIVATE -fsanitize=fuzzer)
+        foreach(target IN ITEMS fuzz_encodings fuzz_operations)
+            add_executable(${target} tests/${target}.c)
+            target_link_libraries(${target} PRIVATE secp521r1)
+            target_link_options(${target} PRIVATE -fsanitize=fuzzer)
+        endforeach()
         add_test(NAME secp521r1.fuzz_encodings COMMAND "${Python3_EXECUTABLE}"
             "${CMAKE_CURRENT_SOURCE_DIR}/tools/fuzz-encodings.py" $<TARGET_FILE:fuzz_encodings>
             -seed=521 -runs=12000)
+        add_test(NAME secp521r1.fuzz_operations COMMAND "${Python3_EXECUTABLE}"
+            "${CMAKE_CURRENT_SOURCE_DIR}/tools/fuzz-encodings.py" $<TARGET_FILE:fuzz_operations>
+            --operations -seed=521 -runs=1200 -max_len=229)
     endif()
 
     if(SECP521R1_TIMING_TESTS)

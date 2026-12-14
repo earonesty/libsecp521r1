@@ -871,7 +871,7 @@ and Clang 18 linked dynamically.
 | ECDSA verification | 1,965.5 | 1,487.0 | 1,746.2 | 1,286.7 |
 | Raw ECDH | 1,531.9 | 1,134.9 | 1,384.2 | 972.4 |
 
-## Encoding fuzz tests
+## Sanitizer fuzz tests
 
 The pinned libsecp256k1 runs embedded Wycheproof cases against its public
 encoding APIs. P-521 runs its own pinned Wycheproof cases and also uses
@@ -883,6 +883,19 @@ The Clang sanitizer jobs each run 12,000 inputs with a fixed seed, one
 job per field backend. AddressSanitizer and UndefinedBehaviorSanitizer
 instrument the library and the harness. The corpus also includes the
 x coordinates of SEC 1 points to exercise x-only parsing and conversion.
+
+The operations fuzzer starts with valid, zero, and out-of-range scalar
+fixtures. It checks ECDH agreement between peers and agreement between
+the raw and callback APIs. It checks deterministic and callback-based
+signatures by verification and public-key recovery, with short, long,
+and empty digests. It also compares public x-only tweaks against keypair
+tweaks. The harness exercises both seeded and context-free operations and
+checks output clearing on failure, including an ECDH callback that writes
+before aborting. The same two sanitizer jobs each run 1,200 inputs with a
+fixed seed for this target.
+
+Debug sanitizer builds use Clang's `-O1` so the operation checks can
+exercise scalar multiplication within a short CI run.
 
 ## X-only public keys and keypairs
 

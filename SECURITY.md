@@ -19,6 +19,11 @@ secret. Its exceptional retry decision is released as documented in the
 public-key parsing, and public tweaks use public inputs and may vary
 execution time with those inputs.
 
+Caller-supplied nonce functions receive secret key material and must
+keep it private. They must generate unpredictable nonces and protect
+secret-dependent control flow and memory access. The callback status
+and signing retry count are public.
+
 To enable blinding, seed a context with fresh cryptographic randomness from
 the application and use the context-aware entry points. Context
 randomization and destruction require exclusive access. The application

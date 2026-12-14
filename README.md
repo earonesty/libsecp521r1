@@ -59,17 +59,21 @@ Enable `SECP521R1_BENCHMARKS` to build the paired OpenSSL comparisons for
 and [raw ECDH](docs/parity.md#openssl-p-521-ecdh-target).
 
 With Clang, its libFuzzer and sanitizer runtimes, and Python 3, use a separate
-build directory to run the encoding fuzzer under AddressSanitizer and
-UndefinedBehaviorSanitizer.
+build directory to fuzz both encodings and public operations under
+AddressSanitizer and UndefinedBehaviorSanitizer.
 
 ```sh
-CC=clang cmake -S . -B build-fuzz -DSECP521R1_FUZZ_TESTS=ON
+CC=clang cmake -S . -B build-fuzz -DCMAKE_BUILD_TYPE=Debug -DSECP521R1_FUZZ_TESTS=ON
 cmake --build build-fuzz --parallel
-ctest --test-dir build-fuzz -R fuzz_encodings --output-on-failure
+ctest --test-dir build-fuzz -R fuzz_ --output-on-failure
 ```
 
-For a longer run with the same starting corpus, use
-`python3 tools/fuzz-encodings.py build-fuzz/fuzz_encodings -seed=521 -max_total_time=300`.
+These commands run longer sessions with the same starting corpora.
+
+```sh
+python3 tools/fuzz-encodings.py build-fuzz/fuzz_encodings -seed=521 -max_total_time=300
+python3 tools/fuzz-encodings.py build-fuzz/fuzz_operations --operations -seed=521 -max_len=229 -max_total_time=300
+```
 
 ## Install and link
 
