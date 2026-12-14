@@ -57,7 +57,7 @@ static void derive_blind(uint8_t *out, size_t length, const uint8_t *seed, uint8
 }
 
 int secp521r1_context_randomize(secp521r1_context *context, const uint8_t seed[SECP521R1_CONTEXT_SEED_BYTES]) {
-    static const fe zero = {{0}}, one = {{1}};
+    static const fe one = {{1}};
     static const uint8_t one_encoded[SCALAR_BYTES] = {[SCALAR_BYTES - 1] = 1};
     uint8_t encoded[SCALAR_BYTES];
     fe scale;
@@ -72,8 +72,7 @@ int secp521r1_context_randomize(secp521r1_context *context, const uint8_t seed[S
         return 1;
     }
 
-    /* Truncate to 521 bits, reduce, and map zero to one without
-     * branching on the resulting field element or scalar. */
+    /* Truncate to 521 bits, reduce, and map zero to one in fixed time. */
     derive_blind(encoded, sizeof(encoded), seed, 0);
     encoded[0] &= 1u;
     scalar_decode_reduce(&blind, encoded);
@@ -81,8 +80,7 @@ int secp521r1_context_randomize(secp521r1_context *context, const uint8_t seed[S
     scalar_select(&blind, &blind, &fallback, scalar_is_zero(&blind));
     derive_blind(encoded, sizeof(encoded), seed, 1);
     encoded[0] &= 1u;
-    limbs_decode(scale.limb, encoded);
-    fe_add(&scale, &scale, &zero);
+    fe_decode_reduce(&scale, encoded);
     fe_select(&scale, &scale, &one, fe_is_zero(&scale));
     point_mul_generator_scaled(&correction, &blind, &scale);
     point_negate(&correction, &correction);

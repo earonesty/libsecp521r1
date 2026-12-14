@@ -5,25 +5,57 @@ enum { TOP_BITS = 9, TOP_MASK = (1 << TOP_BITS) - 1 };
 static const fe fe_zero = {{0}};
 
 int fe_decode(fe *out, const uint8_t bytes[FE_BYTES]) {
-    fe value;
+    uint32_t words[FE_LIMBS];
     uint32_t all_ones = UINT32_MAX;
     unsigned i;
 
-    limbs_decode(value.limb, bytes);
+    limbs_decode(words, bytes);
     for (i = 0; i < FE_LIMBS - 1; ++i) {
-        all_ones &= value.limb[i];
+        all_ones &= words[i];
     }
-    if (value.limb[FE_LIMBS - 1] > TOP_MASK ||
-        (value.limb[FE_LIMBS - 1] == TOP_MASK && all_ones == UINT32_MAX)) {
+    if (words[FE_LIMBS - 1] > TOP_MASK ||
+        (words[FE_LIMBS - 1] == TOP_MASK && all_ones == UINT32_MAX)) {
         *out = (fe){{0}};
         return 0;
     }
-    *out = value;
+    fe_import_words(out, words);
     return 1;
 }
 
 void fe_encode(uint8_t bytes[FE_BYTES], const fe *in) {
-    limbs_encode(bytes, in->limb);
+    uint32_t words[FE_LIMBS];
+
+    fe_export_words(words, in);
+    limbs_encode(bytes, words);
+}
+
+void fe_decode_reduce(fe *out, const uint8_t bytes[FE_BYTES]) {
+    uint32_t words[FE_LIMBS];
+
+    limbs_decode(words, bytes);
+    fe_import_words(out, words);
+    fe_add(out, out, &fe_zero);
+}
+
+#ifndef SECP521R1_FIELD_WIDE
+void fe_import_words(fe *out, const uint32_t words[FE_LIMBS]) {
+    unsigned i;
+
+    for (i = 0; i < FE_LIMBS; ++i) {
+        out->limb[i] = words[i];
+    }
+}
+
+void fe_export_words(uint32_t words[FE_LIMBS], const fe *in) {
+    unsigned i;
+
+    for (i = 0; i < FE_LIMBS; ++i) {
+        words[i] = in->limb[i];
+    }
+}
+
+uint32_t fe_is_odd(const fe *in) {
+    return in->limb[0] & 1u;
 }
 
 void fe_sub(fe *out, const fe *a, const fe *b) {
@@ -40,10 +72,6 @@ void fe_sub(fe *out, const fe *a, const fe *b) {
         carry >>= LIMB_BITS;
     }
     out->limb[FE_LIMBS - 1] += (uint32_t)carry + (mask & TOP_MASK);
-}
-
-void fe_negate(fe *out, const fe *a) {
-    fe_sub(out, &fe_zero, a);
 }
 
 void fe_scale_pow2(fe *out, const fe *a, unsigned shift) {
@@ -63,12 +91,18 @@ uint32_t fe_equal(const fe *a, const fe *b) {
     return limbs_equal(a->limb, b->limb);
 }
 
+void fe_select(fe *out, const fe *a, const fe *b, uint32_t flag) {
+    limbs_select(out->limb, a->limb, b->limb, flag);
+}
+
 uint32_t fe_is_zero(const fe *a) {
     return fe_equal(a, &fe_zero);
 }
 
-void fe_select(fe *out, const fe *a, const fe *b, uint32_t flag) {
-    limbs_select(out->limb, a->limb, b->limb, flag);
+#endif
+
+void fe_negate(fe *out, const fe *a) {
+    fe_sub(out, &fe_zero, a);
 }
 
 static void fe_square_n(fe *out, const fe *a, unsigned count) {

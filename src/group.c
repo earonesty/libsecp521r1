@@ -152,11 +152,9 @@ static uint32_t point_digit_equal(uint32_t a, uint32_t b) {
 }
 
 static void point_select(point *out, const point *a, const point *b, uint32_t choose_b) {
-    const uint32_t mask = limbs_mask(choose_b);
-
-    limbs_select_masked(out->x.limb, a->x.limb, b->x.limb, mask);
-    limbs_select_masked(out->y.limb, a->y.limb, b->y.limb, mask);
-    limbs_select_masked(out->z.limb, a->z.limb, b->z.limb, mask);
+    fe_select(&out->x, &a->x, &b->x, choose_b);
+    fe_select(&out->y, &a->y, &b->y, choose_b);
+    fe_select(&out->z, &a->z, &b->z, choose_b);
 }
 
 enum { SECRET_POINT_WIDTH = 5, SECRET_POINT_ENTRIES = 1 << (SECRET_POINT_WIDTH - 1) };
@@ -168,8 +166,8 @@ typedef struct {
 static void jacobian_double(jacobian_point *p) {
     fe delta, gamma, beta, alpha, sum, difference;
 
-    /* The a=-3 Jacobian doubling formula dbl-2001-b. With canonical
-     * field operations, use a multiply and add for Z' = 2*Y*Z. */
+    /* The a=-3 Jacobian doubling formula dbl-2001-b, with a field
+     * multiply and scale for Z' = 2*Y*Z. */
     fe_square(&delta, &p->z);
     fe_square(&gamma, &p->y);
     fe_mul(&beta, &p->x, &gamma);
@@ -469,7 +467,7 @@ int point_parse(point *out, const uint8_t *bytes, size_t length) {
             return 0;
         }
         fe_negate(&negative, &p.y);
-        fe_select(&p.y, &p.y, &negative, (p.y.limb[0] ^ bytes[0]) & 1u);
+        fe_select(&p.y, &p.y, &negative, (fe_is_odd(&p.y) ^ bytes[0]) & 1u);
     } else if (length == POINT_UNCOMPRESSED_BYTES && bytes[0] == 4) {
         if (!fe_decode(&p.x, bytes + 1) || !fe_decode(&p.y, bytes + 1 + FE_BYTES)) {
             return 0;
@@ -502,7 +500,7 @@ int point_serialize(uint8_t *bytes, size_t length, const point *p) {
 void point_encode_affine(uint8_t *bytes, size_t length, const fe *x, const fe *y) {
     fe_encode(bytes + 1, x);
     if (length == POINT_COMPRESSED_BYTES) {
-        bytes[0] = (uint8_t)(2u | (y->limb[0] & 1u));
+        bytes[0] = (uint8_t)(2u | fe_is_odd(y));
     } else {
         bytes[0] = 4;
         fe_encode(bytes + 1 + FE_BYTES, y);

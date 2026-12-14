@@ -47,6 +47,10 @@ if(NOT SECP521R1_FIELD_BACKEND STREQUAL "portable")
 endif()
 message(STATUS "libsecp521r1 field backend: ${field_backend}")
 
+if(field_backend STREQUAL "wide")
+    add_compile_definitions(SECP521R1_FIELD_WIDE)
+endif()
+
 add_library(secp521r1_arithmetic OBJECT
     src/field.c src/field_${field_backend}.c src/scalar.c src/sha512.c src/nonce.c)
 target_include_directories(secp521r1_arithmetic PUBLIC src)
@@ -125,8 +129,9 @@ if(BUILD_TESTING)
     target_include_directories(test_group_exhaustive PRIVATE tests)
     target_compile_definitions(test_group_exhaustive PRIVATE SECP521R1_TEST_EXHAUSTIVE)
     if(field_backend STREQUAL "wide")
-        add_library(secp521r1_field_reference OBJECT src/field_portable.c)
+        add_library(secp521r1_field_reference OBJECT src/field_portable.c tests/field_reference.c)
         target_compile_definitions(secp521r1_field_reference PRIVATE
+            SECP521R1_FIELD_REFERENCE
             fe_add=fe_reference_add fe_mul=fe_reference_mul fe_square=fe_reference_square)
         target_compile_definitions(test_field PRIVATE SECP521R1_TEST_FIELD_REFERENCE)
         target_link_libraries(test_field PRIVATE secp521r1_field_reference)

@@ -1,24 +1,15 @@
 /* Curve coefficient b and generator from NIST SP 800-186, section 3.2.1.5. */
-static const fe curve_b = {{
-    0x6b503f00u, 0xef451fd4u, 0x3d2c34f1u, 0x3573df88u, 0x3bb1bf07u,
-    0x1652c0bdu, 0xec7e937bu, 0x56193951u, 0x8ef109e1u, 0xb8b48991u,
-    0x99b315f3u, 0xa2da725bu, 0xb68540eeu, 0x929a21a0u, 0x8e1c9a1fu,
-    0x953eb961u, 0x00000051u
-}};
+static const fe curve_b = FE_CONST(UINT64_C(0xef451fd46b503f00), UINT64_C(0x3573df883d2c34f1), UINT64_C(0x1652c0bd3bb1bf07),
+         UINT64_C(0x56193951ec7e937b), UINT64_C(0xb8b489918ef109e1), UINT64_C(0xa2da725b99b315f3),
+         UINT64_C(0x929a21a0b68540ee), UINT64_C(0x953eb9618e1c9a1f), UINT64_C(0x0000000000000051));
 
 const point point_generator = {
-    {{
-        0xc2e5bd66u, 0xf97e7e31u, 0x856a429bu, 0x3348b3c1u, 0xa2ffa8deu,
-        0xfe1dc127u, 0xefe75928u, 0xa14b5e77u, 0x6b4d3dbau, 0xf828af60u,
-        0x053fb521u, 0x9c648139u, 0x2395b442u, 0x9e3ecb66u, 0x0404e9cdu,
-        0x858e06b7u, 0x000000c6u
-    }},
-    {{
-        0x9fd16650u, 0x88be9476u, 0xa272c240u, 0x353c7086u, 0x3fad0761u,
-        0xc550b901u, 0x5ef42640u, 0x97ee7299u, 0x273e662cu, 0x17afbd17u,
-        0x579b4468u, 0x98f54449u, 0x2c7d1bd9u, 0x5c8a5fb4u, 0x9a3bc004u,
-        0x39296a78u, 0x00000118u
-    }},
+    FE_CONST(UINT64_C(0xf97e7e31c2e5bd66), UINT64_C(0x3348b3c1856a429b), UINT64_C(0xfe1dc127a2ffa8de),
+         UINT64_C(0xa14b5e77efe75928), UINT64_C(0xf828af606b4d3dba), UINT64_C(0x9c648139053fb521),
+         UINT64_C(0x9e3ecb662395b442), UINT64_C(0x858e06b70404e9cd), UINT64_C(0x00000000000000c6)),
+    FE_CONST(UINT64_C(0x88be94769fd16650), UINT64_C(0x353c7086a272c240), UINT64_C(0xc550b9013fad0761),
+         UINT64_C(0x97ee72995ef42640), UINT64_C(0x17afbd17273e662c), UINT64_C(0x98f54449579b4468),
+         UINT64_C(0x5c8a5fb42c7d1bd9), UINT64_C(0x39296a789a3bc004), UINT64_C(0x0000000000000118)),
     {{1}}
 };
 

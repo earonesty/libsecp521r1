@@ -48,10 +48,10 @@ def multiply(point, scalar):
 
 
 def format_field(value, indent=8):
-    words = [f"0x{(value >> (i * 32)) & 0xffffffff:08x}u" for i in range(17)]
-    lines = [", ".join(words[i:i + 6]) for i in range(0, len(words), 6)]
+    words = [f"UINT64_C(0x{(value >> (i * 64)) & 0xffffffffffffffff:016x})" for i in range(9)]
+    lines = [", ".join(words[i:i + 3]) for i in range(0, len(words), 3)]
     inner = "\n" + " " * (indent + 4)
-    return "{{" + inner + ("," + inner).join(lines) + "\n" + " " * indent + "}}"
+    return "FE_CONST(" + inner + ("," + inner).join(lines) + "\n" + " " * indent + ")"
 
 
 def print_comb(generator, order, blocks, teeth_per_block, spacing):

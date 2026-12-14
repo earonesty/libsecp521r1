@@ -265,7 +265,7 @@ static int xonly_pubkey_load(point *p, const secp521r1_xonly_pubkey *key) {
         return 0;
     }
     memcpy(full.data, key->data, sizeof(full.data));
-    return pubkey_load(p, &full) && (p->y.limb[0] & 1u) == 0;
+    return pubkey_load(p, &full) && fe_is_odd(&p->y) == 0;
 }
 
 int secp521r1_xonly_pubkey_parse(secp521r1_xonly_pubkey *out, const uint8_t input[SECP521R1_XONLY_BYTES]) {
@@ -315,7 +315,7 @@ int secp521r1_xonly_pubkey_from_pubkey(secp521r1_xonly_pubkey *out, int *parity,
         memset(out, 0, sizeof(*out));
         return 0;
     }
-    odd = p.y.limb[0] & 1u;
+    odd = fe_is_odd(&p.y);
     fe_negate(&negated, &p.y);
     fe_select(&p.y, &p.y, &negated, odd);
     fe_encode(out->data, &p.x);
@@ -589,7 +589,7 @@ static uint32_t point_x_scalar(scalar *out, uint32_t *recovery_id, const point *
     if (recovery_id != NULL) {
         const uint32_t canonical = scalar_decode_reduce_check(out, encoded);
 
-        *recovery_id = ((canonical ^ 1u) << 1) | (y.limb[0] & 1u);
+        *recovery_id = ((canonical ^ 1u) << 1) | fe_is_odd(&y);
     } else {
         scalar_decode_reduce(out, encoded);
     }

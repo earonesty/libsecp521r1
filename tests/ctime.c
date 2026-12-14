@@ -177,10 +177,8 @@ int main(void) {
     const fe values[] = {
         {{0}},
         {{1}},
-        {{UINT32_MAX - 1u, UINT32_MAX, UINT32_MAX, UINT32_MAX, UINT32_MAX,
-          UINT32_MAX, UINT32_MAX, UINT32_MAX, UINT32_MAX, UINT32_MAX,
-          UINT32_MAX, UINT32_MAX, UINT32_MAX, UINT32_MAX, UINT32_MAX,
-          UINT32_MAX, 511}}
+        FE_CONST(UINT64_MAX - 1u, UINT64_MAX, UINT64_MAX, UINT64_MAX, UINT64_MAX,
+                 UINT64_MAX, UINT64_MAX, UINT64_MAX, UINT64_C(511))
     };
     uint8_t scalars[4][SCALAR_BYTES] = {{0}};
     unsigned i, j;

@@ -188,9 +188,10 @@ went from 1,042–1,117 µs at `2104253` to 806–818 µs after the coordinate
 change. Blinded medians went from 1,275–1,361 µs to 959–985 µs.
 OpenSSL EVP medians across these runs were 277–295 µs.
 
-The doubling formulas also scale canonical residues by powers of two.
+The doubling formulas also scale field residues by powers of two.
 Since `2^521` is one modulo the field prime, a fixed 521-bit rotation
-implements each scale directly. OpenSSL BIGNUM tests cover shifts of
+implements each scale directly in the canonical representation.
+OpenSSL BIGNUM tests cover shifts of
 one through three, including in-place updates and bits that wrap.
 Two alternating runs per build with the same paired workload measured
 raw medians of 764–799 µs at `2188f39` and 652–653 µs with rotations.
@@ -385,21 +386,25 @@ of five 150-operation samples changed as follows against
 
 The pinned libsecp256k1 selects a wide or portable field implementation
 based on the target compiler's integer support. P-521 follows the same
-approach. The two implementations share encodings, field representation,
-and higher-level arithmetic. The wide backend packs addition into 64-bit
-words and multiplies with nine radix-2^58 limbs and unsigned 128-bit
-accumulators. Since 2^521 is congruent to 1 modulo the P-521 prime,
-each product column that wraps at bit 522 enters the low columns
-multiplied by two. Carry propagation then folds at bit 521 and the final
-mask maps the modulus to zero. See [NIST SP 800-186, appendix G.1.4][folding].
+approach. The implementations share encoded values and higher-level
+arithmetic. The wide backend holds residues in nine radix-2^58 limbs with
+each limb below `2^60`. Intermediate operations distribute carries locally,
+and serialization, zero testing and parity contract to a canonical residue.
+Since 2^521 is congruent to 1 modulo the P-521 prime, a product digit or carry
+that wraps at bit 522 enters the low limbs multiplied by two. Full carry
+propagation folds at bit 521 and maps the modulus to zero. See
+[NIST SP 800-186, appendix G.1.4][folding].
 
-[OpenSSL 3.0.13's P-521 implementation][openssl-p521] also groups products
-into explicit radix-2^58 columns. The wide backend generates its own
-column expressions from the wrap and squaring identities. CI checks these
-generated expressions. The current reducer splits those columns into
-three radix digits before folding. Its first carry is at most four, so
-any spill from the second fold is resolved by incrementing the low limb.
-The field tests include `(p-2^29)^2`, whose residue lies on the first
+[OpenSSL 3.0.13's P-521 implementation][openssl-p521] also keeps overlapping
+radix-2^58 limbs and canonicalizes late. Here multiplication builds
+128-bit columns and splits each into three short digits independently.
+Addition, subtraction and small shifts distribute carries one digit at a
+time to restore the limb bound. Subtraction adds `16p` limbwise to avoid
+underflow. The final contraction has two fixed carry passes and a low-limb
+correction. It reuses the volatile mask reload so Clang keeps the modulus
+mapping branchless in release builds. CI verifies the column and table
+generators. Tests compare the backends through bytes, check arithmetic at
+the maximum allowed limb, and cover `(p-2^29)^2`, whose residue is the
 wide-limb boundary at `2^58`.
 
 The paired ECDH benchmark on the Ryzen 9 8945HS with GCC 13.3.0 Release
@@ -408,6 +413,12 @@ measured wide raw ECDH medians of 1,255–1,271 µs at `528291e` and
 `2104253`. Blinded ECDH moved from
 1,549–1,553 µs to 1,199–1,213 µs. OpenSSL EVP medians across those
 four runs were 260–267 µs. All runs used CPU 2 and 350 operations per sample.
+
+Retaining radix-2^58 limbs through intermediate operations reduced wide raw
+medians from 573–574 µs at `5cf84a9` to 403–415 µs. Blinded medians decreased
+from 697–701 µs to 493–501 µs. OpenSSL EVP measured 268 µs in the new
+runs. The same host, compiler, core, and paired inputs were used for two
+alternating runs per build with six 500-operation samples per run.
 
 Wide field tests compare boundary cases and generated operands directly
 with the portable implementation and OpenSSL. CI runs the full suite,

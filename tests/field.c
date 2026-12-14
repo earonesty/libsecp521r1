@@ -16,9 +16,17 @@
 static unsigned test_case;
 
 #ifdef SECP521R1_TEST_FIELD_REFERENCE
-void fe_reference_add(fe *out, const fe *a, const fe *b);
-void fe_reference_mul(fe *out, const fe *a, const fe *b);
-void fe_reference_square(fe *out, const fe *a);
+#include "field_reference.h"
+
+static void check_portable(const fe *result, const fe *a, const fe *b, field_ref_op op) {
+    uint8_t actual[FE_BYTES], left[FE_BYTES], right[FE_BYTES], expected[FE_BYTES];
+
+    fe_encode(actual, result);
+    fe_encode(left, a);
+    fe_encode(right, b);
+    field_reference(expected, left, right, op);
+    CHECK(memcmp(actual, expected, sizeof(actual)) == 0);
+}
 #endif
 
 static void check_encoded(const fe *value, const BIGNUM *want) {
@@ -41,9 +49,6 @@ static void check_pair(const BIGNUM *x, const BIGNUM *y, const BIGNUM *prime, BN
     fe a, b, result;
     BIGNUM *want;
     unsigned shift;
-#ifdef SECP521R1_TEST_FIELD_REFERENCE
-    fe reference;
-#endif
 
     ++test_case;
     BN_CTX_start(ctx);
@@ -56,8 +61,7 @@ static void check_pair(const BIGNUM *x, const BIGNUM *y, const BIGNUM *prime, BN
     fe_add(&result, &a, &b);
     check_encoded(&result, want);
 #ifdef SECP521R1_TEST_FIELD_REFERENCE
-    fe_reference_add(&reference, &a, &b);
-    CHECK(fe_equal(&reference, &result));
+    check_portable(&result, &a, &b, FIELD_REF_ADD);
 #endif
     result = a;
     fe_add(&result, &result, &b);
@@ -89,8 +93,7 @@ static void check_pair(const BIGNUM *x, const BIGNUM *y, const BIGNUM *prime, BN
     fe_mul(&result, &a, &b);
     check_encoded(&result, want);
 #ifdef SECP521R1_TEST_FIELD_REFERENCE
-    fe_reference_mul(&reference, &a, &b);
-    CHECK(fe_equal(&reference, &result));
+    check_portable(&result, &a, &b, FIELD_REF_MUL);
 #endif
     result = a;
     fe_mul(&result, &result, &b);
@@ -103,8 +106,7 @@ static void check_pair(const BIGNUM *x, const BIGNUM *y, const BIGNUM *prime, BN
     fe_square(&result, &a);
     check_encoded(&result, want);
 #ifdef SECP521R1_TEST_FIELD_REFERENCE
-    fe_reference_square(&reference, &a);
-    CHECK(fe_equal(&reference, &result));
+    check_portable(&result, &a, &b, FIELD_REF_SQUARE);
 #endif
 
     CHECK(fe_equal(&a, &b) == (uint32_t)(BN_cmp(x, y) == 0));
@@ -122,15 +124,12 @@ static void check_pair(const BIGNUM *x, const BIGNUM *y, const BIGNUM *prime, BN
 
 static void check_add_modulus(void) {
     const fe zero = {{0}};
-    fe p, previous, result;
-    unsigned i;
+    fe p = FE_CONST(UINT64_MAX, UINT64_MAX, UINT64_MAX, UINT64_MAX, UINT64_MAX,
+                    UINT64_MAX, UINT64_MAX, UINT64_MAX, UINT64_C(511));
+    const fe previous = FE_CONST(UINT64_MAX - 1u, UINT64_MAX, UINT64_MAX, UINT64_MAX,
+                                UINT64_MAX, UINT64_MAX, UINT64_MAX, UINT64_MAX, UINT64_C(511));
+    fe result;
 
-    for (i = 0; i < FE_LIMBS - 1; ++i) {
-        p.limb[i] = UINT32_MAX;
-    }
-    p.limb[FE_LIMBS - 1] = 511;
-    previous = p;
-    --previous.limb[0];
     fe_add(&result, &p, &zero);
     CHECK(fe_is_zero(&result));
     fe_add(&result, &p, &previous);
@@ -138,6 +137,53 @@ static void check_add_modulus(void) {
     fe_add(&p, &p, &p);
     CHECK(fe_is_zero(&p));
 }
+
+#ifdef SECP521R1_FIELD_WIDE
+static void check_wide_bounds(const BIGNUM *prime, BN_CTX *ctx) {
+    const uint64_t max = (UINT64_C(1) << 60) - 1;
+    const fe a = {{max, max, max, max, max, max, max, max, max}};
+    const fe b = {{0, max, 0, max, 0, max, 0, max, 0}};
+    fe result;
+    BIGNUM *x, *y, *word, *want;
+    unsigned i;
+
+    BN_CTX_start(ctx);
+    x = BN_CTX_get(ctx);
+    y = BN_CTX_get(ctx);
+    word = BN_CTX_get(ctx);
+    want = BN_CTX_get(ctx);
+    CHECK(want != NULL);
+    BN_zero(x);
+    BN_zero(y);
+    CHECK(BN_set_bit(word, 60) && BN_sub_word(word, 1));
+    for (i = FE_WIDE_LIMBS; i > 0; --i) {
+        CHECK(BN_lshift(x, x, 58) && BN_lshift(y, y, 58));
+        CHECK(BN_add(x, x, word));
+        if (b.limb[i - 1] != 0) {
+            CHECK(BN_add(y, y, word));
+        }
+    }
+    CHECK(BN_nnmod(want, x, prime, ctx));
+    check_encoded(&a, want);
+    CHECK(fe_is_odd(&a) == (uint32_t)BN_is_odd(want));
+    CHECK(BN_mod_add(want, x, y, prime, ctx));
+    fe_add(&result, &a, &b);
+    check_encoded(&result, want);
+    CHECK(BN_mod_sub(want, y, x, prime, ctx));
+    fe_sub(&result, &b, &a);
+    check_encoded(&result, want);
+    CHECK(BN_mod_mul(want, x, y, prime, ctx));
+    fe_mul(&result, &a, &b);
+    check_encoded(&result, want);
+    CHECK(BN_mod_sqr(want, x, prime, ctx));
+    fe_square(&result, &a);
+    check_encoded(&result, want);
+    CHECK(BN_mod_lshift(want, x, 3, prime, ctx));
+    fe_scale_pow2(&result, &a, 3);
+    check_encoded(&result, want);
+    BN_CTX_end(ctx);
+}
+#endif
 
 static void check_sqrt(const BIGNUM *x, const BIGNUM *prime, BN_CTX *ctx) {
     fe result;
@@ -242,6 +288,9 @@ int main(void) {
 
     CHECK(BN_set_bit(prime, 521));
     CHECK(BN_sub_word(prime, 1));
+#ifdef SECP521R1_FIELD_WIDE
+    check_wide_bounds(prime, ctx);
+#endif
     BN_zero(edges[0]);
     for (i = 0; i < sizeof(bit_positions) / sizeof(bit_positions[0]); ++i) {
         CHECK(BN_set_bit(edges[i + 1], bit_positions[i]));
