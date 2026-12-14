@@ -201,6 +201,15 @@ int main(void) {
         check_inverse(edges[i], n, ctx);
         check_blinded_encoding(edges[i], n, ctx);
     }
+    /* Choose ordinary inputs whose Montgomery representatives are n-1
+     * and n-2, to exercise multiplication near the internal limb bound. */
+    BN_zero(x);
+    CHECK(BN_set_bit(x, LIMB_COUNT * LIMB_BITS));
+    CHECK(BN_mod_inverse(y, x, n, ctx) == y);
+    CHECK(BN_sub(x, n, y) && BN_mod_add(y, x, x, n, ctx));
+    check_pair(x, y, n, half, ctx);
+    check_inverse(x, n, ctx);
+
     CHECK(BN_copy(x, n) != NULL);
     for (i = 0; i < 2; ++i) {
         CHECK(BN_bn2binpad(x, bytes, sizeof(bytes)) == SCALAR_BYTES);

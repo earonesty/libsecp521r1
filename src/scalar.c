@@ -20,9 +20,6 @@ static const scalar high_threshold = {{
 /* Ordinary representatives, used when crossing the Montgomery boundary. */
 static const scalar zero = {{0}};
 static const scalar one = {{1}};
-/* -n^(-1) mod 2^32. */
-static const uint32_t montgomery_factor = 0x79a995c7u;
-
 /* Reduce a value below 2n, which is strictly below the limb radix R. */
 static void scalar_reduce_once(scalar *out, const uint32_t *a) {
     scalar reduced;
@@ -30,6 +27,12 @@ static void scalar_reduce_once(scalar *out, const uint32_t *a) {
 
     limbs_select(out->limb, reduced.limb, a, borrow);
 }
+
+#ifdef SECP521R1_WIDE_SCALAR
+#include "scalar_wide.inc"
+#else
+/* -n^(-1) mod 2^32. */
+static const uint32_t montgomery_factor = 0x79a995c7u;
 
 /* Compute a*b/R mod n with a < R and b < n. This also permits conversion
  * of an unreduced, 528-bit input by passing R^2 mod n as b. */
@@ -59,6 +62,7 @@ static void scalar_montgomery_mul(scalar *out, const scalar *a, const scalar *b)
      * Consequently, the high half is < 2n and the final carry is zero. */
     scalar_reduce_once(out, product + LIMB_COUNT);
 }
+#endif
 
 void scalar_mul(scalar *out, const scalar *a, const scalar *b) {
     scalar_montgomery_mul(out, a, b);

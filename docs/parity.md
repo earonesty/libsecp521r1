@@ -92,13 +92,22 @@ samples was 128.6 ns for generic multiplication and 111.0 ns for squaring with
 GCC 13.3.0. With Clang 18.1.3 the respective medians were 120.7 ns and 123.7 ns.
 These measurements cover field operations on one host.
 
-## Portable scalar arithmetic
+## Scalar arithmetic
 
 Scalars are residues modulo the P-521 group order from SP 800-186, section
 3.2.1.5. Operations use 17 unsigned 32-bit limbs with Montgomery radix
 `R = 2^544`. The reduction follows [Handbook of Applied Cryptography][hac],
 algorithm 14.32. The constants are derived from the group order `n`
 as `R^2 mod n`, `-n^-1 mod 2^32`, and `(n + 1) / 2`.
+
+The wide build packs temporary multiplication words into 64 bits and
+uses 128-bit accumulators. Eight full-word corrections and one
+32-bit correction cancel exactly 544 low bits. The correction multiplier
+is `-n^-1 mod 2^64`, with its low 32 bits used for the final correction.
+Both the product and the correction are below `R*n`, so the quotient
+is below `2n`. Both backends use the same final conditional subtraction
+and the same scalar representation. OpenSSL tests include operands
+with internal Montgomery representatives just below `n`.
 
 The upstream scalar layer uses specialized reduction and separate safegcd
 inversions for secret and public operands. P-521 eliminates low words using
@@ -121,6 +130,13 @@ On the Ryzen 9 8945HS with GCC 13.3.0 Release, `bench_scalar 3000`
 measured median CPU times of 152.4 µs for fixed-exponent inversion and
 14.8 µs for binary GCD over five alternating samples. This measures
 inversion alone. Signing continues to call the fixed-pattern function.
+
+With native-word Montgomery multiplication on the same processor and
+compiler, the median fixed-exponent inversion time was 89.8 µs, compared
+with 173.9 µs for the previous implementation in that session. The two
+signing medians in `bench_api 200` were 401.5 and 460.4 µs on the native
+path and 510.8 and 511.4 µs at commit `da4b8bd`. The spread reflects
+variation between runs. Both builds used the wide field backend.
 
 The upstream scalar decoder reports overflow while reducing the input. The
 P-521 layer provides both a strict decoder that clears its output at or above
@@ -495,6 +511,20 @@ measurements, and the synthetic control checks detection of a large
 timing difference. Hosted CI exercises the collector and deterministic
 statistics, where scheduling and hardware noise can vary between runs.
 Power and electromagnetic measurements remain pending.
+
+An initial screen at `da4b8bd` used two Linux Release builds on one
+Ryzen 9 8945HS, GCC 13.3 on CPU 2 with the wide backend and Clang 18.1
+on CPU 4 with the portable backend. The builds ran concurrently,
+with seed 521 and 20,000 samples per operation and context mode.
+The positive controls all exceeded the threshold. The operation
+traces yielded the following peak absolute t-statistics.
+
+| Operation | GCC wide unblinded | GCC wide blinded | Clang portable unblinded | Clang portable blinded |
+| --- | ---: | ---: | ---: | ---: |
+| Key creation | 1.05 | 0.62 | 1.06 | 0.59 |
+| ECDSA signing | 2.16 | 1.15 | 1.05 | 2.15 |
+| Raw ECDH | 1.15 | 2.20 | 1.06 | 1.25 |
+| Keypair tweak | 1.49 | 0.48 | 0.88 | 1.02 |
 
 [upstream]: https://github.com/bitcoin-core/secp256k1/tree/6e2c8bc4ecdc6e71dbe7a368f360d8d453ce435d
 [bip340]: https://bips.dev/340/
