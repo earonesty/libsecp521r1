@@ -635,7 +635,8 @@ timing. OpenSSL imports keys and initializes its EVP derivation contexts
 during setup. The libsecp521r1 rows call the public raw ECDH entry points
 with parsed peer keys, including the point validation they perform on
 each call. Six samples rotate the order of unblinded, blinded, and
-OpenSSL EVP operations.
+OpenSSL EVP operations. The summary reports the median paired time
+change against OpenSSL EVP separately for the raw and blinded paths.
 
 On Linux with glibc, `--baseline` compares two P-521 builds and OpenSSL
 in the same process. Build the reference from a separate checkout using
@@ -653,10 +654,12 @@ The benchmark loads the reference in an isolated symbol namespace.
 Each revision parses the same SEC 1 peer encodings and initializes its
 own context from the same seed. Before timing, all four library paths
 must match OpenSSL for every fixture. Each operation occupies every
-measurement position four times across 20 samples. The percentage
-change is the median of the individual sample ratios, with negative
-values indicating lower latency. Hosted Linux shared builds exercise
-the loader and output checks in CTest. [Dynamic loader documentation][dlmopen]
+measurement position four times across 20 samples. The summary also
+reports the paired time change against the earlier P-521 build.
+Each percentage change is the median of the individual percentage
+differences, with negative values indicating lower latency. Hosted
+Linux shared builds exercise the loader and output checks in CTest.
+[Dynamic loader documentation][dlmopen]
 
 ### OpenSSL 3.5 LTS comparison
 

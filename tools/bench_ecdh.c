@@ -204,8 +204,12 @@ int main(int argc, char **argv) {
         }
     }
     if (iterations != 0) {
+        const double raw_evp_delta = paired_delta(samples[CURRENT_RAW], samples[OPENSSL], samples_count);
+        const double blinded_evp_delta = paired_delta(samples[CURRENT_BLINDED], samples[OPENSSL], samples_count);
         double raw_delta = 0, blinded_delta = 0;
 
+        /* The latency table sorts each row in place. Compute paired
+         * deltas first, while the corresponding samples still align. */
         if (baseline_handle != NULL) {
             printf("Baseline: %s\n", baseline);
             raw_delta = paired_delta(samples[CURRENT_RAW], samples[BASELINE_RAW], samples_count);
@@ -215,6 +219,8 @@ int main(int argc, char **argv) {
         for (i = 0; i < operations_count; ++i) {
             report_samples(operations[i].name, samples[i], samples_count);
         }
+        printf("Median paired time change vs OpenSSL EVP: raw %+.2f%%, blinded %+.2f%%\n",
+               raw_evp_delta, blinded_evp_delta);
         if (baseline_handle != NULL) {
             printf("Median paired time change vs baseline: raw %+.2f%%, blinded %+.2f%%\n",
                    raw_delta, blinded_delta);
