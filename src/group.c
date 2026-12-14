@@ -240,17 +240,27 @@ static void jacobian_sign(jacobian_term *term, uint32_t negate) {
 
 static void jacobian_select_table(jacobian_term *out, const jacobian_term table[SECRET_POINT_ENTRIES],
                                   uint32_t digit) {
+    unsigned char *destination = (unsigned char *)out;
+    unsigned char mask[SECRET_POINT_ENTRIES];
     unsigned i;
 
-    *out = table[0];
-    for (i = 1; i < SECRET_POINT_ENTRIES; ++i) {
-        const uint32_t same = point_digit_equal(digit, i);
-
-        jacobian_select(&out->p, &out->p, &table[i].p, same);
-        jacobian_select(&out->twice, &out->twice, &table[i].twice, same);
-        fe_select(&out->z_squared, &out->z_squared, &table[i].z_squared, same);
-        fe_select(&out->z_cubed, &out->z_cubed, &table[i].z_cubed, same);
+    for (i = 0; i < SECRET_POINT_ENTRIES; ++i) {
+        mask[i] = (unsigned char)limbs_mask(point_digit_equal(digit, i));
     }
+    /* Reduce each byte across entries before storing it. Every table
+     * byte is read at a fixed address with one mask reused per entry. */
+    for (i = 0; i < sizeof(*out); ++i) {
+        unsigned char selected = 0;
+        unsigned j;
+
+        for (j = 0; j < SECRET_POINT_ENTRIES; ++j) {
+            const unsigned char *source = (const unsigned char *)&table[j];
+
+            selected |= source[i] & mask[j];
+        }
+        destination[i] = selected;
+    }
+    secure_clear(mask, sizeof(mask));
 }
 
 static void jacobian_add_term(jacobian_point *out, const jacobian_point *a, const jacobian_term *b) {

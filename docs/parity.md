@@ -245,6 +245,21 @@ to 304–305 µs. OpenSSL EVP measured 245–249 µs, leaving a raw ECDH gap of
 about 2.3% in those paired runs. Another series on the same host returned
 higher latencies for both libraries and a 2.8–3.9% raw ECDH gap.
 
+The table scan now computes one mask per entry and combines every byte of
+the selected entry before storing it. It visits the same addresses for
+every digit and clears the temporary mask array. On the Ryzen 9 8945HS
+with GCC 13.3.0 Release, raw ECDH beat OpenSSL 3.0.13 EVP in both runs on
+each of two cores. Each run used six samples of 500 operations and kept
+both libraries on the same core.
+
+| CPU | Prior raw (`cbe161b`) | Raw with new scan | OpenSSL EVP in new runs | Blinded with new scan |
+| --- | ---: | ---: | ---: | ---: |
+| 2 | 266–273 µs | 252–254 µs | 261–262 µs | 303–305 µs |
+| 4 | 251 µs | 240 µs | 245–246 µs | 285–286 µs |
+
+The raw medians were approximately 2–3% below OpenSSL's. The randomized
+context continues to use the 649-bit scalar schedule and projective blinding.
+
 Memcheck covers table selection, point arithmetic and affine conversion
 with secret scalar and coordinate inputs. OpenSSL differential tests cover
 unblinded and maximally blinded scalar inputs, including in-place output.
@@ -672,6 +687,7 @@ accumulator in Jacobian coordinates screened at 2.15 and 1.60 (seed 1253).
 The fused doubling operations screened at 1.62 and 0.70 (seed 1353).
 The subsequent inlining screened at 1.09 and 1.26 (seed 1453).
 The refined doubling path screened at 1.31 and 0.54 (seed 1553).
+The table scan screened at 1.36 and 1.41 (seed 1653).
 
 [upstream]: https://github.com/bitcoin-core/secp256k1/tree/6e2c8bc4ecdc6e71dbe7a368f360d8d453ce435d
 [openssl-p521]: https://github.com/openssl/openssl/blob/openssl-3.0.13/crypto/ec/ecp_nistp521.c
