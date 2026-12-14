@@ -117,6 +117,7 @@ static int check_api(uint8_t key_byte) {
     uint8_t key[SECP521R1_SECKEY_BYTES] = {0}, tweak[SECP521R1_SECKEY_BYTES] = {0};
     uint8_t secret[SECP521R1_ECDH_BYTES];
     uint8_t digest[SECP521R1_SHA512_BYTES] = {3};
+    uint8_t wide_digest[SECP521R1_SECKEY_BYTES];
     secp521r1_pubkey peer, generated;
     secp521r1_keypair keypair;
     secp521r1_ecdsa_signature signature;
@@ -127,6 +128,7 @@ static int check_api(uint8_t key_byte) {
         return 0;
     }
     key[sizeof(key) - 1] = key_byte;
+    memset(wide_digest, 0xff, sizeof(wide_digest));
     if (!mark_secret(key, sizeof(key)) || !mark_secret(tweak, sizeof(tweak))) {
         return 0;
     }
@@ -135,6 +137,7 @@ static int check_api(uint8_t key_byte) {
     (void)secp521r1_ecdh_raw(secret, &peer, key);
     (void)secp521r1_ecdh_derive(secret, sizeof(secret), &peer, key, test_ecdh_fold, NULL);
     (void)secp521r1_ecdsa_sign_sha512(&signature, digest, key);
+    (void)secp521r1_ecdsa_sign_digest(&signature, wide_digest, sizeof(wide_digest), key);
     (void)secp521r1_ecdsa_sign_recoverable_sha512(&signature, &recovery_id, digest, key);
     (void)secp521r1_keypair_create(&keypair, key);
     (void)secp521r1_keypair_xonly_tweak_add(&keypair, tweak);

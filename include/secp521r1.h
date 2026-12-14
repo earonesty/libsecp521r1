@@ -237,6 +237,32 @@ SECP521R1_EXPORT int secp521r1_ecdsa_recover_sha512(secp521r1_pubkey *out,
                                                   const secp521r1_ecdsa_signature *signature,
                                                   int recovery_id, const uint8_t digest[SECP521R1_SHA512_BYTES]);
 
+/* Operate on a nonempty, byte-aligned digest of an already hashed message.
+ * ECDSA uses the leftmost 521 bits, or the entire digest if shorter.
+ * These signing functions always use HMAC-SHA-512 for deterministic
+ * nonce generation, the variant in RFC 6979 section 3.6. Choose the
+ * message hash according to the caller's protocol. Low-S, recovery
+ * identifiers, and failure outputs follow the SHA-512 API above. */
+SECP521R1_EXPORT int secp521r1_ecdsa_sign_digest(secp521r1_ecdsa_signature *out,
+                                               const uint8_t *digest, size_t digest_len,
+                                               const uint8_t seckey[SECP521R1_SECKEY_BYTES]);
+SECP521R1_EXPORT int secp521r1_ecdsa_sign_digest_with_context(const secp521r1_context *context,
+                                                            secp521r1_ecdsa_signature *out,
+                                                            const uint8_t *digest, size_t digest_len,
+                                                            const uint8_t seckey[SECP521R1_SECKEY_BYTES]);
+SECP521R1_EXPORT int secp521r1_ecdsa_verify_digest(const secp521r1_ecdsa_signature *signature,
+                                                 const uint8_t *digest, size_t digest_len,
+                                                 const secp521r1_pubkey *key);
+SECP521R1_EXPORT int secp521r1_ecdsa_sign_recoverable_digest(secp521r1_ecdsa_signature *out, int *recovery_id,
+                                                           const uint8_t *digest, size_t digest_len,
+                                                           const uint8_t seckey[SECP521R1_SECKEY_BYTES]);
+SECP521R1_EXPORT int secp521r1_ecdsa_sign_recoverable_digest_with_context(
+    const secp521r1_context *context, secp521r1_ecdsa_signature *out, int *recovery_id,
+    const uint8_t *digest, size_t digest_len, const uint8_t seckey[SECP521R1_SECKEY_BYTES]);
+SECP521R1_EXPORT int secp521r1_ecdsa_recover_digest(secp521r1_pubkey *out,
+                                                  const secp521r1_ecdsa_signature *signature,
+                                                  int recovery_id, const uint8_t *digest, size_t digest_len);
+
 #ifdef __cplusplus
 }
 #endif

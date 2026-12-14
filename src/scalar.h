@@ -10,6 +10,17 @@ typedef struct {
     uint32_t limb[LIMB_COUNT];
 } scalar;
 
+/* Keep the leftmost 521 bits of a 66-byte big-endian input in a
+ * separate output buffer. */
+static inline void scalar_truncate_521(uint8_t out[SCALAR_BYTES], const uint8_t in[SCALAR_BYTES]) {
+    unsigned i;
+
+    out[0] = in[0] >> 7;
+    for (i = 1; i < SCALAR_BYTES; ++i) {
+        out[i] = (uint8_t)((in[i - 1] << 1) | (in[i] >> 7));
+    }
+}
+
 /* Decode 66 big-endian bytes. The strict decoder allows zero and returns
  * 1 for inputs less than n. It clears out on failure. The reduction
  * decoder reduces every 528-bit input modulo n. */

@@ -616,13 +616,19 @@ int secp521r1_ecdsa_signature_normalize(secp521r1_ecdsa_signature *out,
     return (int)high;
 }
 
-/* For a 512-bit digest, the ECDSA left truncation and reduction leave
- * the digest unchanged before conversion to the scalar representation. */
-static void digest_scalar(scalar *out, const uint8_t *digest) {
-    uint8_t padded[SCALAR_BYTES] = {0};
+/* Convert to the ECDSA message scalar and keep the big-endian integer
+ * for callers that also need its bits2octets encoding. */
+static void digest_scalar(scalar *out, uint8_t encoded[SCALAR_BYTES],
+                          const uint8_t *digest, size_t digest_len) {
+    if (digest_len < SCALAR_BYTES) {
+        const size_t padding = SCALAR_BYTES - digest_len;
 
-    memcpy(padded + sizeof(padded) - SHA512_BYTES, digest, SHA512_BYTES);
-    scalar_decode_reduce(out, padded);
+        memset(encoded, 0, padding);
+        memcpy(encoded + padding, digest, digest_len);
+    } else {
+        scalar_truncate_521(encoded, digest);
+    }
+    scalar_decode_reduce(out, encoded);
 }
 
 static uint32_t point_x_scalar(scalar *out, uint32_t *recovery_id, const point *p) {
@@ -673,9 +679,9 @@ static int disclose_retry_result(uint32_t flag) {
 }
 
 static int ecdsa_sign(const secp521r1_context *context, secp521r1_ecdsa_signature *out,
-                      int *recovery_id, const uint8_t *digest, const uint8_t *seckey) {
+                      int *recovery_id, const uint8_t *digest, size_t digest_len, const uint8_t *seckey) {
     static const uint8_t one[SCALAR_BYTES] = {[SCALAR_BYTES - 1] = 1};
-    uint8_t encoded[SCALAR_BYTES];
+    uint8_t encoded[SCALAR_BYTES], digest_octets[SCALAR_BYTES];
     scalar key, fallback, message, k, r, s;
     rfc6979_nonce nonce;
     uint32_t valid, success, candidate_id = 0, high_s;
@@ -686,7 +692,7 @@ static int ecdsa_sign(const secp521r1_context *context, secp521r1_ecdsa_signatur
     if (out == NULL) {
         return 0;
     }
-    if (digest == NULL || seckey == NULL) {
+    if (digest == NULL || digest_len == 0 || seckey == NULL) {
         memset(out, 0, sizeof(*out));
         return 0;
     }
@@ -694,8 +700,12 @@ static int ecdsa_sign(const secp521r1_context *context, secp521r1_ecdsa_signatur
     scalar_decode_reduce(&fallback, one);
     scalar_select(&key, &fallback, &key, valid);
     scalar_encode(encoded, &key);
-    rfc6979_nonce_init(&nonce, encoded, digest);
-    digest_scalar(&message, digest);
+    digest_scalar(&message, digest_octets, digest, digest_len);
+    if (digest_len >= SCALAR_BYTES) {
+        /* Shorter inputs fit below n. Reduce longer inputs for bits2octets. */
+        scalar_encode(digest_octets, &message);
+    }
+    rfc6979_nonce_init(&nonce, encoded, digest_octets);
     do {
         rfc6979_nonce_generate(&nonce, encoded);
         success = secret_key_decode(&k, encoded);
@@ -732,7 +742,18 @@ int secp521r1_ecdsa_sign_sha512_with_context(const secp521r1_context *context,
                                             secp521r1_ecdsa_signature *out,
                                             const uint8_t digest[SECP521R1_SHA512_BYTES],
                                             const uint8_t seckey[SECP521R1_SECKEY_BYTES]) {
-    return ecdsa_sign(context, out, NULL, digest, seckey);
+    return secp521r1_ecdsa_sign_digest_with_context(context, out, digest, SHA512_BYTES, seckey);
+}
+
+int secp521r1_ecdsa_sign_digest(secp521r1_ecdsa_signature *out, const uint8_t *digest,
+                               size_t digest_len, const uint8_t seckey[SECP521R1_SECKEY_BYTES]) {
+    return secp521r1_ecdsa_sign_digest_with_context(NULL, out, digest, digest_len, seckey);
+}
+
+int secp521r1_ecdsa_sign_digest_with_context(const secp521r1_context *context,
+                                            secp521r1_ecdsa_signature *out, const uint8_t *digest,
+                                            size_t digest_len, const uint8_t seckey[SECP521R1_SECKEY_BYTES]) {
+    return ecdsa_sign(context, out, NULL, digest, digest_len, seckey);
 }
 
 int secp521r1_ecdsa_sign_recoverable_sha512(secp521r1_ecdsa_signature *out, int *recovery_id,
@@ -744,13 +765,27 @@ int secp521r1_ecdsa_sign_recoverable_sha512(secp521r1_ecdsa_signature *out, int 
 int secp521r1_ecdsa_sign_recoverable_sha512_with_context(const secp521r1_context *context,
     secp521r1_ecdsa_signature *out, int *recovery_id, const uint8_t digest[SECP521R1_SHA512_BYTES],
     const uint8_t seckey[SECP521R1_SECKEY_BYTES]) {
+    return secp521r1_ecdsa_sign_recoverable_digest_with_context(context, out, recovery_id, digest,
+                                                                SHA512_BYTES, seckey);
+}
+
+int secp521r1_ecdsa_sign_recoverable_digest(secp521r1_ecdsa_signature *out, int *recovery_id,
+                                           const uint8_t *digest, size_t digest_len,
+                                           const uint8_t seckey[SECP521R1_SECKEY_BYTES]) {
+    return secp521r1_ecdsa_sign_recoverable_digest_with_context(NULL, out, recovery_id, digest,
+                                                                digest_len, seckey);
+}
+
+int secp521r1_ecdsa_sign_recoverable_digest_with_context(const secp521r1_context *context,
+    secp521r1_ecdsa_signature *out, int *recovery_id, const uint8_t *digest, size_t digest_len,
+    const uint8_t seckey[SECP521R1_SECKEY_BYTES]) {
     if (recovery_id == NULL) {
         if (out != NULL) {
             memset(out, 0, sizeof(*out));
         }
         return 0;
     }
-    return ecdsa_sign(context, out, recovery_id, digest, seckey);
+    return ecdsa_sign(context, out, recovery_id, digest, digest_len, seckey);
 }
 
 static int point_x_matches(const point *p, const uint8_t encoded[FE_BYTES]) {
@@ -766,14 +801,20 @@ static int point_x_matches(const point *p, const uint8_t encoded[FE_BYTES]) {
 int secp521r1_ecdsa_verify_sha512(const secp521r1_ecdsa_signature *signature,
                                   const uint8_t digest[SECP521R1_SHA512_BYTES],
                                   const secp521r1_pubkey *key) {
+    return secp521r1_ecdsa_verify_digest(signature, digest, SHA512_BYTES, key);
+}
+
+int secp521r1_ecdsa_verify_digest(const secp521r1_ecdsa_signature *signature, const uint8_t *digest,
+                                  size_t digest_len, const secp521r1_pubkey *key) {
     uint8_t encoded[FE_BYTES];
     scalar r, s, u, v;
     point q, sum;
 
-    if (digest == NULL || !signature_load(&r, &s, signature) || scalar_is_high(&s) || !pubkey_load(&q, key)) {
+    if (digest == NULL || digest_len == 0 ||
+        !signature_load(&r, &s, signature) || scalar_is_high(&s) || !pubkey_load(&q, key)) {
         return 0;
     }
-    digest_scalar(&u, digest);
+    digest_scalar(&u, encoded, digest, digest_len);
     scalar_inverse(&s, &s);
     scalar_mul(&u, &u, &s);
     scalar_mul(&v, &r, &s);
@@ -793,6 +834,11 @@ int secp521r1_ecdsa_verify_sha512(const secp521r1_ecdsa_signature *signature,
 
 int secp521r1_ecdsa_recover_sha512(secp521r1_pubkey *out, const secp521r1_ecdsa_signature *signature,
                                    int recovery_id, const uint8_t digest[SECP521R1_SHA512_BYTES]) {
+    return secp521r1_ecdsa_recover_digest(out, signature, recovery_id, digest, SHA512_BYTES);
+}
+
+int secp521r1_ecdsa_recover_digest(secp521r1_pubkey *out, const secp521r1_ecdsa_signature *signature,
+                                   int recovery_id, const uint8_t *digest, size_t digest_len) {
     uint8_t encoded[POINT_COMPRESSED_BYTES];
     scalar r, s, u, v;
     point ephemeral, recovered;
@@ -800,7 +846,8 @@ int secp521r1_ecdsa_recover_sha512(secp521r1_pubkey *out, const secp521r1_ecdsa_
     if (out == NULL) {
         return 0;
     }
-    if (digest == NULL || (unsigned)recovery_id > 3u || !signature_load(&r, &s, signature)) {
+    if (digest == NULL || digest_len == 0 || (unsigned)recovery_id > 3u ||
+        !signature_load(&r, &s, signature)) {
         memset(out, 0, sizeof(*out));
         return 0;
     }
@@ -817,7 +864,7 @@ int secp521r1_ecdsa_recover_sha512(secp521r1_pubkey *out, const secp521r1_ecdsa_
 
     /* SEC 1 section 4.1.6. Since the curve has cofactor one, a
      * validated finite point is already in the subgroup of order n. */
-    digest_scalar(&u, digest);
+    digest_scalar(&u, encoded, digest, digest_len);
     scalar_inverse(&r, &r);
     scalar_mul(&u, &u, &r);
     scalar_negate(&u, &u);

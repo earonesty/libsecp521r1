@@ -81,7 +81,7 @@ static void check_hmac(void) {
 }
 
 static void check_nonce(void) {
-    uint8_t key[SCALAR_BYTES], digest[SHA512_BYTES], actual[SCALAR_BYTES], expected[SCALAR_BYTES];
+    uint8_t key[SCALAR_BYTES], digest[SCALAR_BYTES] = {0}, actual[SCALAR_BYTES], expected[SCALAR_BYTES];
     unsigned i, digest_len;
     rfc6979_nonce nonce;
 
@@ -89,7 +89,8 @@ static void check_nonce(void) {
     for (i = 0; i < sizeof(rfc6979_p521_cases) / sizeof(rfc6979_p521_cases[0]); ++i) {
         const char *text = rfc6979_p521_cases[i].message;
 
-        CHECK(EVP_Digest(text, strlen(text), digest, &digest_len, EVP_sha512(), NULL));
+        CHECK(EVP_Digest(text, strlen(text), digest + SCALAR_BYTES - SHA512_BYTES,
+                         &digest_len, EVP_sha512(), NULL));
         CHECK(digest_len == SHA512_BYTES);
         rfc6979_nonce_init(&nonce, key, digest);
         expected_hex(expected, sizeof(expected), rfc6979_p521_cases[i].k);

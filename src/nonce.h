@@ -9,11 +9,12 @@ typedef struct {
     int retry;
 } rfc6979_nonce;
 
-/* P-521 RFC 6979 nonce stream for a SHA-512 digest and a canonical key.
+/* P-521 RFC 6979 nonce stream with HMAC-SHA-512. Takes the canonical
+ * secret key and bits2octets-encoded digest.
  * A subsequent call to generate acts as rejection of the prior output.
  * Each candidate is a 521-bit integer. The caller validates it against n. */
 void rfc6979_nonce_init(rfc6979_nonce *nonce, const uint8_t seckey[SCALAR_BYTES],
-                        const uint8_t digest[SHA512_BYTES]);
+                        const uint8_t digest_octets[SCALAR_BYTES]);
 void rfc6979_nonce_generate(rfc6979_nonce *nonce, uint8_t out[SCALAR_BYTES]);
 void rfc6979_nonce_clear(rfc6979_nonce *nonce);
 

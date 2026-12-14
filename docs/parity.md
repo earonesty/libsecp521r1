@@ -454,13 +454,26 @@ ECDH with secret keys, including the randomized-context path.
 
 ## ECDSA
 
-The initial public ECDSA API takes precomputed SHA-512 digests. The signing
-nonce stream uses HMAC-SHA-512, adapting the [RFC 6979][rfc6979] procedure to
-P-521. Generating a candidate takes two HMAC outputs because the scalar is
-521 bits wide. The retry rules and low-S normalization follow the upstream
-signing structure, with only the candidate and signature success decisions
-released for timing purposes. The private-key validity flag is folded into
-the final result after those decisions.
+The digest entry points take externally computed, byte-aligned hashes or
+XOF output. Signing, verification and recovery use the leftmost 521 bits
+when the input is longer, following [FIPS 186-5][ecdsa] section 6.4.
+The SHA-512 entry points use the same implementation with a fixed
+64-byte input length, preserving their nonce sequence and low-S output.
+
+The nonce stream uses HMAC-SHA-512 with the reduced message representative
+encoded as `bits2octets`. This uses the fixed-HMAC variant described in
+[RFC 6979 section 3.6][rfc6979-variants] for digests computed with
+another function. Generating a candidate takes two HMAC outputs because
+the scalar is 521 bits wide. The retry rules and low-S normalization
+follow the upstream signing structure, with only the candidate and
+signature success decisions released for timing purposes. The
+private-key validity flag is folded into the final result after those
+decisions.
+
+OpenSSL verifies signatures over SHA-256, SHA-384, SHA-512 and a
+synthetic 768-bit digest. The tests verify RFC 6979 SHA-256 and SHA-384
+signatures, and exercise a digest above the group order, truncation
+at the 521st bit, recovery, and zero-length rejection.
 
 As with upstream, the default verifier rejects high-S signatures. Callers can
 normalize high-S input when their protocol permits it. Compact signatures
@@ -874,8 +887,8 @@ python3 tools/check-coverage.py build-coverage
 
 Use a fresh build directory for each run when comparing coverage, since
 GCC accumulates counters across test runs. On GCC 13.3.0 the wide build
-exercised 1,795 instrumented lines and 553 branch outcomes, and the
-portable build exercised 1,820 lines and 537 branch outcomes.
+exercised 1,821 instrumented lines and 565 branch outcomes, and the
+portable build exercised 1,846 lines and 549 branch outcomes.
 
 ## Context blinding
 
@@ -1012,5 +1025,6 @@ for ECDH on CPU 2 (seed 2153, 20,000 samples each).
 [key-agreement]: https://csrc.nist.gov/pubs/sp/800/56/a/r3/final
 [wycheproof]: ../tests/vectors/README.md
 [rfc6979]: https://www.rfc-editor.org/rfc/rfc6979.html#appendix-A.2.7
+[rfc6979-variants]: https://www.rfc-editor.org/rfc/rfc6979.html#section-3.6
 [rfc4231]: https://www.rfc-editor.org/rfc/rfc4231.html#section-4.2
 [rfc3279]: https://www.rfc-editor.org/rfc/rfc3279.html#section-2.2.3

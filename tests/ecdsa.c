@@ -28,7 +28,7 @@ static void expected_hex(uint8_t *out, size_t length, const char *hex) {
 }
 
 static void openssl_verify(const secp521r1_pubkey *key, const uint8_t *digest,
-                            const uint8_t *compact) {
+                            size_t digest_len, const EVP_MD *md, const uint8_t *compact) {
     char curve[] = "secp521r1";
     uint8_t encoded[SECP521R1_UNCOMPRESSED_BYTES], der[SECP521R1_DER_SIGNATURE_MAX_BYTES], *der_ptr = der;
     uint8_t serialized[SECP521R1_DER_SIGNATURE_MAX_BYTES];
@@ -64,8 +64,10 @@ static void openssl_verify(const secp521r1_pubkey *key, const uint8_t *digest,
     CHECK(secp521r1_ecdsa_signature_parse_der(&round_trip, der, (size_t)der_length));
     CHECK(memcmp(&parsed, &round_trip, sizeof(parsed)) == 0);
     CHECK(EVP_PKEY_verify_init(verify) > 0);
-    CHECK(EVP_PKEY_CTX_set_signature_md(verify, EVP_sha512()) > 0);
-    CHECK(EVP_PKEY_verify(verify, der, (size_t)der_length, digest, SECP521R1_SHA512_BYTES) == 1);
+    if (md != NULL) {
+        CHECK(EVP_PKEY_CTX_set_signature_md(verify, md) > 0);
+    }
+    CHECK(EVP_PKEY_verify(verify, der, (size_t)der_length, digest, digest_len) == 1);
 
     ECDSA_SIG_free(signature);
     EVP_PKEY_CTX_free(verify);
@@ -97,7 +99,7 @@ static void check_vectors(const EC_GROUP *group) {
         expected_hex(expected + half, half, rfc6979_p521_cases[i].s);
         CHECK(secp521r1_ecdsa_signature_parse_compact(&original, expected));
         CHECK(secp521r1_ecdsa_verify_sha512(&original, digest, &public_key) == (i == 0));
-        openssl_verify(&public_key, digest, expected);
+        openssl_verify(&public_key, digest, sizeof(digest), EVP_sha512(), expected);
         CHECK(BN_hex2bn(&k, rfc6979_p521_cases[i].k) > 0);
         CHECK(EC_POINT_mul(group, ephemeral, k, NULL, NULL, NULL));
         CHECK(EC_POINT_get_affine_coordinates(group, ephemeral, x, y, NULL));
@@ -121,7 +123,7 @@ static void check_vectors(const EC_GROUP *group) {
         CHECK(memcmp(&signed_msg, &again, sizeof(again)) == 0);
         CHECK(memcmp(&signed_msg, &canonical, sizeof(canonical)) == 0);
         CHECK(secp521r1_ecdsa_verify_sha512(&signed_msg, digest, &public_key));
-        openssl_verify(&public_key, digest, actual);
+        openssl_verify(&public_key, digest, sizeof(digest), EVP_sha512(), actual);
         digest[0] ^= 1;
         CHECK(!secp521r1_ecdsa_verify_sha512(&signed_msg, digest, &public_key));
     }
@@ -185,7 +187,7 @@ static void check_random(void) {
         CHECK(secp521r1_ecdsa_sign_sha512(&sig, digest, key));
         CHECK(secp521r1_ecdsa_verify_sha512(&sig, digest, &public_key));
         CHECK(secp521r1_ecdsa_signature_serialize_compact(compact, &sig));
-        openssl_verify(&public_key, digest, compact);
+        openssl_verify(&public_key, digest, sizeof(digest), EVP_sha512(), compact);
     }
 }
 
@@ -316,6 +318,100 @@ static void check_recovery_edge_cases(const EC_GROUP *group) {
     EC_POINT_free(expected);
 }
 
+static void check_digest_lengths(const BIGNUM *order) {
+    const EVP_MD *hashes[] = {EVP_sha256(), EVP_sha384(), EVP_sha512()};
+    uint8_t key[SECP521R1_SECKEY_BYTES] = {0}, digest[96], reduced[65];
+    uint8_t compact[SECP521R1_COMPACT_SIGNATURE_BYTES];
+    const uint8_t zero_signature[SECP521R1_COMPACT_SIGNATURE_BYTES] = {0};
+    const secp521r1_pubkey zero_key = {{0}};
+    secp521r1_pubkey pubkey, recovered;
+    secp521r1_ecdsa_signature signature, again;
+    BIGNUM *representative = BN_new();
+    unsigned i, digest_len;
+    int recovery_id, again_id;
+
+    key[sizeof(key) - 1] = 7;
+    CHECK(representative != NULL && secp521r1_ec_pubkey_create(&pubkey, key));
+    for (i = 0; i < sizeof(hashes) / sizeof(hashes[0]); ++i) {
+        CHECK(EVP_Digest("sample", 6, digest, &digest_len, hashes[i], NULL));
+        CHECK(secp521r1_ecdsa_sign_digest(&signature, digest, digest_len, key));
+        CHECK(secp521r1_ecdsa_verify_digest(&signature, digest, digest_len, &pubkey));
+        CHECK(secp521r1_ecdsa_signature_serialize_compact(compact, &signature));
+        openssl_verify(&pubkey, digest, digest_len, hashes[i], compact);
+        CHECK(secp521r1_ecdsa_sign_recoverable_digest(&again, &recovery_id, digest, digest_len, key));
+        CHECK(memcmp(&signature, &again, sizeof(signature)) == 0);
+        CHECK(secp521r1_ecdsa_recover_digest(&recovered, &again, recovery_id, digest, digest_len));
+        CHECK(memcmp(&recovered, &pubkey, sizeof(pubkey)) == 0);
+    }
+    /* A 768-bit digest of all ones truncates to 2^521 - 1, above n. */
+    memset(digest, 0xff, sizeof(digest));
+    CHECK(secp521r1_ecdsa_sign_recoverable_digest(&signature, &recovery_id, digest, sizeof(digest), key));
+    CHECK(secp521r1_ecdsa_signature_serialize_compact(compact, &signature));
+    openssl_verify(&pubkey, digest, sizeof(digest), NULL, compact);
+
+    /* Neither the trailing seven bits of byte 66 nor later bytes enter
+     * the ECDSA scalar or the deterministic nonce. */
+    digest[65] ^= 0x7f;
+    digest[66] ^= 0xff;
+    CHECK(secp521r1_ecdsa_sign_recoverable_digest(&again, &again_id, digest, 66, key));
+    CHECK(recovery_id == again_id && memcmp(&signature, &again, sizeof(signature)) == 0);
+    CHECK(secp521r1_ecdsa_verify_digest(&signature, digest, 67, &pubkey));
+    CHECK(secp521r1_ecdsa_recover_digest(&recovered, &signature, recovery_id, digest, 66));
+    CHECK(memcmp(&recovered, &pubkey, sizeof(pubkey)) == 0);
+    digest[65] ^= 0x80;
+    CHECK(!secp521r1_ecdsa_verify_digest(&signature, digest, sizeof(digest), &pubkey));
+
+    /* An independently reduced 65-byte representative has the same signature. */
+    CHECK(BN_set_bit(representative, 521) && BN_sub_word(representative, 1));
+    CHECK(BN_sub(representative, representative, order));
+    CHECK(BN_bn2binpad(representative, reduced, sizeof(reduced)) == sizeof(reduced));
+    CHECK(secp521r1_ecdsa_sign_digest(&again, reduced, sizeof(reduced), key));
+    CHECK(memcmp(&signature, &again, sizeof(signature)) == 0);
+
+    CHECK(!secp521r1_ecdsa_sign_recoverable_digest(&again, &recovery_id, digest, 0, key));
+    CHECK(recovery_id == 0 && memcmp(again.data, zero_signature, sizeof(zero_signature)) == 0);
+    CHECK(!secp521r1_ecdsa_verify_digest(&signature, digest, 0, &pubkey));
+    CHECK(!secp521r1_ecdsa_recover_digest(&recovered, &signature, 0, digest, 0));
+    CHECK(memcmp(&recovered, &zero_key, sizeof(zero_key)) == 0);
+    BN_free(representative);
+}
+
+static void check_rfc6979_short_digest_signatures(void) {
+    /* RFC 6979 Appendix A.2.7, "sample", with the message hash used as
+     * the HMAC hash by the signer. Verification accepts either scheme. */
+    const EVP_MD *hashes[] = {EVP_sha256(), EVP_sha384()};
+    const char *components[][2] = {
+        {
+            "1511BB4D675114FE266FC4372B87682BAECC01D3CC62CF2303C92B3526012659"
+            "D16876E25C7C1E57648F23B73564D67F61C6F14D527D54972810421E7D87589E1A7",
+            "04A171143A83163D6DF460AAF61522695F207A58B95C0644D87E52AA1A347916"
+            "E4F7A72930B1BC06DBE22CE3F58264AFD23704CBB63B29B931F7DE6C9D949A7ECFC"
+        },
+        {
+            "1EA842A0E17D2DE4F92C15315C63DDF72685C18195C2BB95E572B9C5136CA4B4"
+            "B576AD712A52BE9730627D16054BA40CC0B8D3FF035B12AE75168397F5D50C67451",
+            "1F21A3CEE066E1961025FB048BD5FE2B7924D0CD797BABE0A83B66F1E35EEAF5"
+            "FDE143FA85DC394A7DEE766523393784484BDF3E00114A1C857CDE1AA203DB65D61"
+        }
+    };
+    uint8_t key[SECP521R1_SECKEY_BYTES], digest[SECP521R1_SHA512_BYTES];
+    uint8_t compact[SECP521R1_COMPACT_SIGNATURE_BYTES];
+    secp521r1_pubkey pubkey;
+    secp521r1_ecdsa_signature signature;
+    unsigned i, digest_len;
+
+    expected_hex(key, sizeof(key), rfc6979_p521_key);
+    CHECK(secp521r1_ec_pubkey_create(&pubkey, key));
+    for (i = 0; i < sizeof(hashes) / sizeof(hashes[0]); ++i) {
+        CHECK(EVP_Digest("sample", 6, digest, &digest_len, hashes[i], NULL));
+        expected_hex(compact, SECP521R1_SECKEY_BYTES, components[i][0]);
+        expected_hex(compact + SECP521R1_SECKEY_BYTES, SECP521R1_SECKEY_BYTES, components[i][1]);
+        CHECK(secp521r1_ecdsa_signature_parse_compact(&signature, compact));
+        secp521r1_ecdsa_signature_normalize(&signature, &signature);
+        CHECK(secp521r1_ecdsa_verify_digest(&signature, digest, digest_len, &pubkey));
+    }
+}
+
 int main(void) {
     EC_GROUP *group = EC_GROUP_new_by_curve_name(NID_secp521r1);
     const BIGNUM *order;
@@ -328,6 +424,8 @@ int main(void) {
     check_random();
     check_der_limits(order);
     check_recovery_edge_cases(group);
+    check_digest_lengths(order);
+    check_rfc6979_short_digest_signatures();
     EC_GROUP_free(group);
     return EXIT_SUCCESS;
 }
