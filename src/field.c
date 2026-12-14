@@ -1,4 +1,9 @@
 #include "field.h"
+#include "clear.h"
+
+#ifdef SECP521R1_FIELD_WIDE
+#include "inverse_wide.h"
+#endif
 
 enum { TOP_BITS = 9, TOP_MASK = (1 << TOP_BITS) - 1 };
 
@@ -159,6 +164,19 @@ static void fe_square_n(fe *out, const fe *a, unsigned count) {
 }
 
 void fe_inverse(fe *out, const fe *a) {
+#ifdef SECP521R1_FIELD_WIDE
+    static const uint32_t prime[FE_LIMBS] = {
+        UINT32_MAX, UINT32_MAX, UINT32_MAX, UINT32_MAX, UINT32_MAX, UINT32_MAX,
+        UINT32_MAX, UINT32_MAX, UINT32_MAX, UINT32_MAX, UINT32_MAX, UINT32_MAX,
+        UINT32_MAX, UINT32_MAX, UINT32_MAX, UINT32_MAX, 511
+    };
+    uint32_t words[FE_LIMBS];
+
+    fe_export_words(words, a);
+    inverse_wide(words, words, prime, UINT64_MAX);
+    fe_import_words(out, words);
+    secure_clear(words, sizeof(words));
+#else
     fe x2, x4, x, squared;
     unsigned bits;
 
@@ -181,6 +199,7 @@ void fe_inverse(fe *out, const fe *a) {
     fe_mul(&x, &x, a);
     fe_square_n(&x, &x, 2);
     fe_mul(out, &x, a);
+#endif
 }
 
 uint32_t fe_sqrt(fe *out, const fe *a) {

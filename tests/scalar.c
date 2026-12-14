@@ -126,6 +126,8 @@ static void check_inverse(const BIGNUM *x, const BIGNUM *n, BN_CTX *ctx) {
     check_encoded(&inverse, want);
     scalar_inverse_var(&inverse, &a);
     check_encoded(&inverse, want);
+    scalar_inverse_binary_var(&inverse, &a);
+    check_encoded(&inverse, want);
     var_in_place = a;
     scalar_inverse_var(&var_in_place, &var_in_place);
     check_encoded(&var_in_place, want);
@@ -209,6 +211,16 @@ int main(void) {
     CHECK(BN_sub(x, n, y) && BN_mod_add(y, x, x, n, ctx));
     check_pair(x, y, n, half, ctx);
     check_inverse(x, n, ctx);
+
+    /* Carry boundaries in the wide inversion's signed radix. */
+    for (i = 62; i < 521; i += 62) {
+        BN_zero(x);
+        CHECK(BN_set_bit(x, (int)i) && BN_sub_word(x, 1));
+        check_inverse(x, n, ctx);
+        CHECK(BN_add_word(x, 1) && BN_sub(y, n, x));
+        check_inverse(x, n, ctx);
+        check_inverse(y, n, ctx);
+    }
 
     CHECK(BN_copy(x, n) != NULL);
     for (i = 0; i < 2; ++i) {

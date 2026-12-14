@@ -212,6 +212,10 @@ static void check_wide_bounds(const BIGNUM *prime, BN_CTX *ctx) {
     CHECK(BN_nnmod(want, x, prime, ctx));
     check_encoded(&a, want);
     CHECK(fe_is_odd(&a) == (uint32_t)BN_is_odd(want));
+    CHECK(BN_mod_inverse(want, x, prime, ctx) == want);
+    result = a;
+    fe_inverse(&result, &result);
+    check_encoded(&result, want);
     CHECK(BN_mod_add(want, x, y, prime, ctx));
     fe_add(&result, &a, &b);
     check_encoded(&result, want);

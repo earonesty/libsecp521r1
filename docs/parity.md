@@ -111,12 +111,13 @@ with internal Montgomery representatives just below `n`.
 
 The upstream scalar layer uses specialized reduction and separate safegcd
 inversions for secret and public operands. P-521 eliminates low words using
-Montgomery reduction. Secret inversion uses four-bit fixed-exponent windows
-of `n - 2`, with indices and branches determined by that public exponent.
+Montgomery reduction. Portable secret inversion uses four-bit windows of
+the fixed exponent `n - 2`. The wide backend uses the same fixed-schedule
+inversion for both fields and scalars, including public scalars.
 Field and scalar operations share fixed-width limb multiplication,
 comparisons, conditional selection, and encoding.
 
-Verification and recovery use a variable-time binary extended GCD
+Portable verification and recovery use a variable-time binary extended GCD
 inversion. It is the modular inverse form of [HAC algorithm 14.61][hac].
 For Montgomery input `t = aR mod n`, initialize integer values
 `(u,v) = (t,n)` and coefficients `(x,y) = (R²,0) mod n`.
@@ -147,6 +148,43 @@ half-order boundaries, noncanonical 528-bit inputs, output aliasing,
 inversion, and arithmetic against OpenSSL BIGNUM. Memcheck marks encoded
 scalar inputs secret and exercises both decode paths, arithmetic, comparison,
 selection, and encoding.
+
+### Wide inversion
+
+The wide implementation batches [Bernstein–Yang divsteps][safegcd] using
+the signed radix approach in the pinned [libsecp256k1 implementation][modinv64].
+It uses nine radix-`2^62` limbs, starts with `δ = 1`, and applies 26 batches
+of 59 steps. Theorem 11.2 requires at most
+`floor((49 × 521 + 57) / 17) = 1505` steps for either P-521 modulus. The
+schedule runs 1534 steps. Matrix and coefficient operations use fixed
+control flow for field and scalar inputs, including zero.
+
+For modulus `m` and input `a`, the integer pair starts at `(m,a)` and the
+coefficients at `(0,1)`, so `f ≡ d×a` and `g ≡ e×a` modulo `m`. The batch
+matrix has row 1-norms bounded by `2^62`. Before dividing a coefficient by
+`2^62`, the code adds `m` to negative coefficients and subtracts a
+multiple of `m` chosen using `m⁻¹ mod 2^62` to clear the bottom digit.
+The correction stays between zero and `2^62−1`, which keeps each result
+in `(-2m,m)`. The working sums fit in signed 128-bit values. Once `g` is
+zero, the sign of `f` selects the sign of `d`. Two fixed carry passes
+return a value in `[0,m)`. A zero input leaves `d` zero.
+
+The field boundary normalizes redundant limbs before inversion and the
+scalar boundary converts out of and back into the existing Montgomery
+representation. Tests compare with OpenSSL BIGNUM and the scalar binary
+GCD reference, including radix boundaries, maximum-width field limbs,
+and in-place output. Optimized Memcheck runs mark the input values secret.
+
+Two alternating GCC 13.3.0 Release runs per build on CPU 2 of the Ryzen 9
+8945HS reduced scalar inversion medians from 79.8–81.3 µs at `f04f5e6`
+to 4.9 µs in `bench_scalar 500`. The paired OpenSSL ECDSA benchmark measured
+113–114 µs for signing, 113–120 µs for signing with a randomized context,
+and 222–239 µs for verification. OpenSSL 3.0.13 EVP measured 215–226 µs
+for signing and 409–424 µs for verification in the corresponding runs.
+In the paired ECDH benchmark, raw medians fell from 238–242 µs to 233–235 µs
+and blinded medians from 288–291 µs to 279–281 µs. OpenSSL EVP measured
+about 244 µs in the runs with wide inversion. Both comparisons used
+500 operations per sample and the same four test cases for each build.
 
 ## Point arithmetic and encoding
 
@@ -739,8 +777,14 @@ The refined doubling path screened at 1.31 and 0.54 (seed 1553).
 The table scan screened at 1.36 and 1.41 (seed 1653).
 After sharing the formula with the public accumulator, the wide ECDH
 screen on CPU 4 returned 0.39 and 1.96 (seed 1753).
+The wide inversion change screened on CPU 2 at 2.01 unblinded and 1.32
+blinded for ECDH, and 1.75 unblinded and 1.81 blinded for signing
+(seed 1953, 20,000 samples each). The positive controls exceeded the
+screening threshold.
 
 [upstream]: https://github.com/bitcoin-core/secp256k1/tree/6e2c8bc4ecdc6e71dbe7a368f360d8d453ce435d
+[modinv64]: https://github.com/bitcoin-core/secp256k1/blob/6e2c8bc4ecdc6e71dbe7a368f360d8d453ce435d/src/modinv64_impl.h
+[safegcd]: https://troll.iis.sinica.edu.tw/by-publ/recent/safegcd.pdf#page=27
 [openssl-p521]: https://github.com/openssl/openssl/blob/openssl-3.0.13/crypto/ec/ecp_nistp521.c
 [jacobian-double]: https://www.hyperelliptic.org/EFD/g1p/auto-shortw-jacobian-3.html#doubling-dbl-2001-b
 [jacobian-add]: https://www.hyperelliptic.org/EFD/g1p/auto-shortw-jacobian.html#addition-add-1998-cmo-2

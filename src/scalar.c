@@ -1,6 +1,10 @@
 #include "scalar.h"
 #include "clear.h"
 
+#ifdef SECP521R1_WIDE_SCALAR
+#include "inverse_wide.h"
+#endif
+
 /* NIST SP 800-186, section 3.2.1.5. Limbs are little-endian. */
 static const scalar order = {{
     0x91386409u, 0xbb6fb71eu, 0x899c47aeu, 0x3bb5c9b8u, 0xf709a5d0u, 0x7fcc0148u,
@@ -157,6 +161,14 @@ void scalar_negate(scalar *out, const scalar *a) {
 }
 
 void scalar_inverse(scalar *out, const scalar *a) {
+#ifdef SECP521R1_WIDE_SCALAR
+    scalar raw;
+
+    scalar_montgomery_mul(&raw, a, &one);
+    inverse_wide(raw.limb, raw.limb, order.limb, UINT64_C(0x22d0a33286566a39));
+    scalar_montgomery_mul(out, &raw, &r_squared);
+    secure_clear(&raw, sizeof(raw));
+#else
     scalar powers[15], value = *a;
     scalar exponent = order;
     unsigned bit = 520, i;
@@ -184,6 +196,7 @@ void scalar_inverse(scalar *out, const scalar *a) {
     *out = value;
     secure_clear(&value, sizeof(value));
     secure_clear(powers, sizeof(powers));
+#endif
 }
 
 static void scalar_shift_right_one(scalar *value) {
@@ -223,7 +236,7 @@ static int scalar_compare_var(const scalar *a, const scalar *b) {
     return 0;
 }
 
-void scalar_inverse_var(scalar *out, const scalar *a) {
+void scalar_inverse_binary_var(scalar *out, const scalar *a) {
     scalar u = *a, v = order;
     scalar x = r_squared, y = zero;
 
@@ -243,6 +256,14 @@ void scalar_inverse_var(scalar *out, const scalar *a) {
         }
     }
     *out = y;
+}
+
+void scalar_inverse_var(scalar *out, const scalar *a) {
+#ifdef SECP521R1_WIDE_SCALAR
+    scalar_inverse(out, a);
+#else
+    scalar_inverse_binary_var(out, a);
+#endif
 }
 
 uint32_t scalar_equal(const scalar *a, const scalar *b) {

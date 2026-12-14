@@ -30,22 +30,22 @@ int main(int argc, char **argv) {
         }
         scalar_decode_reduce(&inputs[i], encoded);
         scalar_inverse(&fixed, &inputs[i]);
-        scalar_inverse_var(&variable, &inputs[i]);
+        scalar_inverse_binary_var(&variable, &inputs[i]);
         if (!scalar_equal(&fixed, &variable)) {
             fputs("Inversion results disagree\n", stderr);
             return EXIT_FAILURE;
         }
     }
     printf("Iterations per sample: %lu\n", iterations);
-    puts("Sample  Fixed exponent (us/op)  Binary GCD (us/op)  Ratio");
+    puts("Sample  Fixed schedule (us/op)  Binary GCD (us/op)  Ratio");
     for (sample = 1; sample <= SAMPLES; ++sample) {
         double fixed_us, variable_us;
 
         if (sample % 2u) {
             fixed_us = run(&fixed, inputs, iterations, scalar_inverse);
-            variable_us = run(&variable, inputs, iterations, scalar_inverse_var);
+            variable_us = run(&variable, inputs, iterations, scalar_inverse_binary_var);
         } else {
-            variable_us = run(&variable, inputs, iterations, scalar_inverse_var);
+            variable_us = run(&variable, inputs, iterations, scalar_inverse_binary_var);
             fixed_us = run(&fixed, inputs, iterations, scalar_inverse);
         }
         if (!scalar_equal(&fixed, &variable)) {
