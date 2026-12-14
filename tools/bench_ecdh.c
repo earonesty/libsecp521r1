@@ -32,7 +32,7 @@ int main(int argc, char **argv) {
     } operations[OPERATIONS] = {
         {"libsecp521r1 raw", raw}, {"libsecp521r1 blinded", blinded}, {"OpenSSL EVP", openssl}
     };
-    const unsigned long iterations = bench_iterations(argc, argv, 200ul);
+    const unsigned long iterations = comparison_iterations(argc, argv);
     uint8_t peer_secret[SECP521R1_SECKEY_BYTES] = {0};
     ecdh_case input[CASES];
     double samples[OPERATIONS][SAMPLES];
@@ -62,7 +62,7 @@ int main(int argc, char **argv) {
         check(raw(&input[i], actual) && memcmp(actual, reference, sizeof(actual)) == 0);
         check(blinded(&input[i], actual) && memcmp(actual, reference, sizeof(actual)) == 0);
     }
-    for (sample = 0; sample < SAMPLES; ++sample) {
+    for (sample = 0; iterations != 0 && sample < SAMPLES; ++sample) {
         for (position = 0; position < OPERATIONS; ++position) {
             const unsigned index = (position + sample) % OPERATIONS;
             uint8_t out[SECP521R1_ECDH_BYTES];
@@ -79,9 +79,13 @@ int main(int argc, char **argv) {
             samples[index][sample] = 1e6 * bench_seconds_per_op(start, stop, iterations);
         }
     }
-    report_header(iterations, SAMPLES);
-    for (i = 0; i < OPERATIONS; ++i) {
-        report_samples(operations[i].name, samples[i], SAMPLES);
+    if (iterations != 0) {
+        report_header(iterations, SAMPLES);
+        for (i = 0; i < OPERATIONS; ++i) {
+            report_samples(operations[i].name, samples[i], SAMPLES);
+        }
+    } else {
+        puts("OpenSSL ECDH comparisons passed.");
     }
     for (i = 0; i < CASES; ++i) {
         EVP_PKEY_CTX_free(input[i].openssl);

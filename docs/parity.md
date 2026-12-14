@@ -424,7 +424,8 @@ Timed signing includes DER output. The library uses deterministic RFC 6979
 nonces and produces low-S signatures, while OpenSSL uses randomized nonces.
 Both timed verification paths include DER parsing. The timed operation
 order rotates over ten samples so all five operations occupy each
-position twice. CI runs a short smoke comparison.
+position twice. Both paired tools accept `--check` to run the same
+cross-library checks without timing. CI uses this mode for its smoke tests.
 
 On the Ryzen 9 8945HS with GCC 13.3.0 Release and OpenSSL 3.0.13, each
 sample ran 500 operations. Medians are in microseconds per operation.

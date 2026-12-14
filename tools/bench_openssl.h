@@ -10,8 +10,16 @@
 #include <openssl/err.h>
 #include <openssl/evp.h>
 #include <openssl/param_build.h>
+#include <string.h>
 
 enum { CASES = 4 };
+
+static unsigned long comparison_iterations(int argc, char **argv) {
+    if (argc == 2 && strcmp(argv[1], "--check") == 0) {
+        return 0;
+    }
+    return bench_iterations(argc, argv, 200ul);
+}
 
 static void check(int ok) {
     if (!ok) {

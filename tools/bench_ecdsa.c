@@ -101,7 +101,7 @@ int main(int argc, char **argv) {
         {"OpenSSL EVP sign", sign_openssl},
         {"libsecp521r1 verify", verify_library}, {"OpenSSL EVP verify", verify_openssl}
     };
-    const unsigned long iterations = bench_iterations(argc, argv, 200ul);
+    const unsigned long iterations = comparison_iterations(argc, argv);
     ecdsa_case input[CASES];
     double samples[OPERATIONS][SAMPLES];
     void *storage;
@@ -111,7 +111,7 @@ int main(int argc, char **argv) {
     for (i = 0; i < CASES; ++i) {
         prepare_case(&input[i], i, context);
     }
-    for (sample = 0; sample < SAMPLES; ++sample) {
+    for (sample = 0; iterations != 0 && sample < SAMPLES; ++sample) {
         for (position = 0; position < OPERATIONS; ++position) {
             const unsigned index = (position + sample) % OPERATIONS;
             unsigned long tick;
@@ -127,9 +127,13 @@ int main(int argc, char **argv) {
             samples[index][sample] = 1e6 * bench_seconds_per_op(start, stop, iterations);
         }
     }
-    report_header(iterations, SAMPLES);
-    for (i = 0; i < OPERATIONS; ++i) {
-        report_samples(operations[i].name, samples[i], SAMPLES);
+    if (iterations != 0) {
+        report_header(iterations, SAMPLES);
+        for (i = 0; i < OPERATIONS; ++i) {
+            report_samples(operations[i].name, samples[i], SAMPLES);
+        }
+    } else {
+        puts("OpenSSL ECDSA comparisons passed.");
     }
     for (i = 0; i < CASES; ++i) {
         EVP_PKEY_CTX_free(input[i].signer);
