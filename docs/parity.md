@@ -570,6 +570,20 @@ With the paired benchmark on CPU 2, two alternating runs per build of six
 to 226–229 µs. Blinded medians moved from 281–294 µs to 274–277 µs.
 OpenSSL EVP measured 252–255 µs in the runs with direct zero testing.
 
+Temporary secret buffers use the [pinned libsecp256k1 erasure
+technique](https://github.com/bitcoin-core/secp256k1/blob/6e2c8bc4ecdc6e71dbe7a368f360d8d453ce435d/src/util.h#L235-L256)
+on GCC and Clang. The compiler can use wide stores for `memset`, while an
+opaque compiler barrier observes the cleared memory through its pointer.
+Other compilers use volatile byte stores. An unaligned 94-byte scratch
+wipe survived GCC 13.3.0 link-time optimization and Clang 18 Release
+compilation even though the C caller never read the buffer again.
+
+On the same host and core, two alternating runs per build of six
+500-operation samples measured raw medians of 222.5–225.2 µs at
+`17391b5` and 216.4–218.6 µs with the new wipe. Blinded medians moved
+from 266.4–273.6 µs to 263.0–264.4 µs. OpenSSL EVP measured
+244.2–244.7 µs in the runs with the new wipe.
+
 The paired ECDH benchmark on the Ryzen 9 8945HS with GCC 13.3.0 Release
 measured wide raw ECDH medians of 1,255–1,271 µs at `528291e` and
 978–986 µs after generating the columns and shortening the carry fold at
