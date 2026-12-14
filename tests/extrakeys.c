@@ -162,6 +162,18 @@ static void check_invalid(const EC_GROUP *group) {
     CHECK(!secp521r1_xonly_pubkey_tweak_add(NULL, &key, tweak));
     CHECK(!secp521r1_xonly_pubkey_tweak_add(&pub, &key, NULL));
     CHECK(!secp521r1_xonly_pubkey_tweak_add_check(NULL, 0, &key, tweak));
+
+    /* Exercise the validation of an opaque value containing an odd-y point. */
+    CHECK(secp521r1_ec_pubkey_create(&pub, seckey));
+    CHECK(secp521r1_ec_pubkey_negate(&pub));
+    memcpy(other.data, pub.data, sizeof(other.data));
+    CHECK(!secp521r1_xonly_pubkey_serialize(x, &other));
+    check_zero(x, sizeof(x));
+    memset(tweak, 0, sizeof(tweak));
+    CHECK(!secp521r1_xonly_pubkey_tweak_add(&pub, &other, tweak));
+    check_zero(&pub, sizeof(pub));
+    CHECK(!secp521r1_xonly_pubkey_tweak_add_check(x, 0, &other, tweak));
+
     CHECK(!secp521r1_keypair_create(NULL, seckey));
     CHECK(!secp521r1_keypair_create(&pair, NULL));
     CHECK(!secp521r1_keypair_sec(NULL, &pair));
