@@ -282,6 +282,19 @@ The Clang sanitizer jobs each run 12,000 inputs with a fixed seed, one
 job per field backend. AddressSanitizer and UndefinedBehaviorSanitizer
 instrument the library and the harness.
 
+## Native build matrix
+
+The pinned libsecp256k1 CI includes native Linux ARM64, Apple Silicon,
+and Windows MSVC builds. The P-521 workflow uses the same CMake and
+CTest entry points on Linux x86-64, Linux ARM64, Apple Silicon, and
+Windows x64. Linux ARM64 runs GCC and Memcheck with the wide backend.
+Apple Clang tests the wide backend in a shared build. MSVC tests static
+and shared builds with automatic selection of the portable backend.
+
+Release jobs compile and run a separate example against the installed
+CMake package. Linux and macOS also exercise the installed pkg-config
+module. Shared jobs compare their export tables with the public header.
+
 ## ECDSA signing retries
 
 The pinned libsecp256k1 tests inject invalid nonce candidates and compare

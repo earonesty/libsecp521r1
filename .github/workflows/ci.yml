@@ -6,9 +6,12 @@ permissions:
   contents: read
 
 jobs:
-  linux:
+  build:
     name: ${{ matrix.name }} (${{ matrix.backend }})
-    runs-on: ubuntu-24.04
+    runs-on: ${{ matrix.runner || 'ubuntu-24.04' }}
+    defaults:
+      run:
+        shell: bash
     strategy:
       fail-fast: false
       matrix:
@@ -40,6 +43,35 @@ jobs:
             config: Debug
             cflags: -Werror --coverage
             coverage: true
+          - check: linux-arm64
+            name: Linux ARM64 GCC
+            runner: ubuntu-24.04-arm
+            backend: wide
+            cc: gcc
+            config: Release
+            cflags: -Werror
+            ctime: 'ON'
+          - check: macos-arm64
+            name: macOS ARM64 Apple Clang
+            runner: macos-15
+            backend: wide
+            cc: clang
+            config: Release
+            cflags: -Werror
+            shared: 'ON'
+          - check: windows
+            name: Windows x64 MSVC static
+            runner: windows-2025
+            backend: auto
+            config: Release
+            cflags: -std:c11 -WX -D_CRT_SECURE_NO_WARNINGS
+          - check: windows
+            name: Windows x64 MSVC shared
+            runner: windows-2025
+            backend: auto
+            config: Release
+            cflags: -std:c11 -WX -D_CRT_SECURE_NO_WARNINGS
+            shared: 'ON'
     env:
       CC: ${{ matrix.cc }}
       CFLAGS: ${{ matrix.cflags }}
@@ -47,13 +79,36 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Install Valgrind
-        if: matrix.ctime == 'ON'
+      - name: Install Linux test dependencies
+        if: runner.os == 'Linux'
+        env:
+          CTIME: ${{ matrix.ctime || 'OFF' }}
         run: |
+          packages=()
+          for package in libssl-dev pkg-config; do
+            if [ "$(dpkg-query -W -f='${db:Status-Status}' "$package" 2>/dev/null)" != installed ]; then
+              packages+=("$package")
+            fi
+          done
+          if [ "$CTIME" = ON ]; then
+            packages+=(valgrind)
+          fi
+          if [ "${#packages[@]}" -eq 0 ]; then
+            exit 0
+          fi
           apt_options=(-o Dir::Etc::sourcelist=/etc/apt/sources.list.d/ubuntu.sources
                        -o Dir::Etc::sourceparts=- -o Acquire::Retries=3)
           sudo apt-get "${apt_options[@]}" update -q
-          sudo apt-get "${apt_options[@]}" install -y --no-install-recommends valgrind
+          sudo apt-get "${apt_options[@]}" install -y --no-install-recommends "${packages[@]}"
+      - name: Select OpenSSL 3 on macOS
+        if: runner.os == 'macOS'
+        run: echo "OPENSSL_ROOT_DIR=$(brew --prefix openssl@3)" >> "$GITHUB_ENV"
+      - name: Select OpenSSL on Windows
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          "OPENSSL_ROOT_DIR=$env:ProgramFiles\OpenSSL" >> $env:GITHUB_ENV
+          "$env:ProgramFiles\OpenSSL\bin" >> $env:GITHUB_PATH
       - run: >-
           cmake -S . -B build -DCMAKE_BUILD_TYPE=${{ matrix.config }}
           -DSECP521R1_CTIME_TESTS=${{ matrix.ctime || 'OFF' }}
@@ -61,8 +116,8 @@ jobs:
           -DBUILD_SHARED_LIBS=${{ matrix.shared || 'OFF' }}
           -DSECP521R1_FIELD_BACKEND=${{ matrix.backend }}
           -DSECP521R1_BENCHMARKS=ON
-      - run: cmake --build build --parallel
-      - run: ctest --test-dir build --output-on-failure
+      - run: cmake --build build --config ${{ matrix.config }} --parallel
+      - run: ctest --test-dir build -C ${{ matrix.config }} --output-on-failure
       - name: Verify generated generator table
         if: matrix.coverage && matrix.backend == 'wide'
         run: |
@@ -73,17 +128,28 @@ jobs:
         run: |
           export LC_ALL=C
           awk '/^SECP521R1_EXPORT / {sub(/\(.*/, ""); sub(/.*[ *]/, ""); print}' include/secp521r1.h | sort > build/expected-symbols.txt
-          nm -D --defined-only build/libsecp521r1.so | awk '{print $NF}' | sort > build/exported-symbols.txt
+          case "$RUNNER_OS" in
+            Linux) nm -D --defined-only build/libsecp521r1.so | awk '{print $NF}' ;;
+            macOS) nm -gUj build/libsecp521r1.dylib | sed 's/^_//' ;;
+            Windows) llvm-readobj --coff-exports "build/${{ matrix.config }}/secp521r1.dll" | awk '/Name:/ {print $2}' ;;
+          esac | sort > build/exported-symbols.txt
           diff -u build/expected-symbols.txt build/exported-symbols.txt
       - name: Verify installed package consumers
         if: matrix.config == 'Release'
         run: |
-          prefix="$RUNNER_TEMP/secp521r1"
-          cmake --install build --prefix "$prefix"
-          pkgconfig=$(find "$prefix" -name libsecp521r1.pc -print -quit)
-          PKG_CONFIG_PATH=$(dirname "$pkgconfig") cmake -S tests/install -B build-consumer -DCMAKE_PREFIX_PATH="$prefix"
-          cmake --build build-consumer --parallel
-          ctest --test-dir build-consumer --output-on-failure
+          prefix="$PWD/build/install"
+          cmake --install build --config ${{ matrix.config }} --prefix "$prefix"
+          pkg_config=ON
+          if [ "$RUNNER_OS" = Windows ]; then
+            pkg_config=OFF
+            export PATH="$prefix/bin:$PATH"
+          else
+            pc_file=$(find "$prefix" -name libsecp521r1.pc -print -quit)
+            export PKG_CONFIG_PATH=$(dirname "$pc_file")
+          fi
+          cmake -S tests/install -B build-consumer -DCMAKE_PREFIX_PATH="$prefix" -DTEST_PKG_CONFIG="$pkg_config"
+          cmake --build build-consumer --config ${{ matrix.config }} --parallel
+          ctest --test-dir build-consumer -C ${{ matrix.config }} --output-on-failure
       - name: Report line and branch coverage
         if: matrix.coverage
         run: |
