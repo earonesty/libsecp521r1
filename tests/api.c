@@ -265,11 +265,81 @@ static void check_ecdh_derivation(const EC_GROUP *group) {
     EC_POINT_free(shared);
 }
 
+static void check_public_key_order(const EC_GROUP *group) {
+    enum { COUNT = 18 };
+    secp521r1_pubkey keys[COUNT], invalid = {{0}};
+    const secp521r1_pubkey *sorted[COUNT], *invalid_list[3];
+    uint8_t encoded[COUNT][SECP521R1_COMPRESSED_BYTES];
+    unsigned seen[COUNT] = {0};
+    const uint8_t *previous = NULL;
+    EC_POINT *point = EC_POINT_new(group);
+    BIGNUM *scalar = BN_new();
+    size_t i, j;
+
+    CHECK(point != NULL && scalar != NULL);
+    for (i = 0; i < COUNT; ++i) {
+        /* Include opposite parities of the same x and a duplicate key. */
+        CHECK(BN_set_word(scalar, 1 + (unsigned long)((7 * i) % 8)));
+        CHECK(EC_POINT_mul(group, point, scalar, NULL, NULL, NULL));
+        if (i >= 8 && i < 16) {
+            CHECK(EC_POINT_invert(group, point, NULL));
+        }
+        CHECK(EC_POINT_point2oct(group, point, POINT_CONVERSION_COMPRESSED, encoded[i],
+                                 sizeof(encoded[i]), NULL) == sizeof(encoded[i]));
+        CHECK(secp521r1_ec_pubkey_parse(&keys[i], encoded[i], sizeof(encoded[i])));
+        sorted[i] = &keys[i];
+    }
+    for (i = 0; i < COUNT; ++i) {
+        for (j = 0; j < COUNT; ++j) {
+            const int reference = memcmp(encoded[i], encoded[j], sizeof(encoded[i]));
+            const int actual = secp521r1_ec_pubkey_cmp(&keys[i], &keys[j]);
+
+            CHECK((actual > 0) == (reference > 0) && (actual < 0) == (reference < 0));
+        }
+    }
+    CHECK(secp521r1_ec_pubkey_cmp(NULL, &invalid) == 0);
+    CHECK(secp521r1_ec_pubkey_cmp(&invalid, &keys[0]) < 0);
+    CHECK(secp521r1_ec_pubkey_cmp(&keys[0], NULL) > 0);
+    CHECK(!secp521r1_ec_pubkey_sort(NULL, 0));
+    CHECK(secp521r1_ec_pubkey_sort(sorted, 0) && sorted[0] == &keys[0]);
+    CHECK(secp521r1_ec_pubkey_sort(sorted, 1) && sorted[0] == &keys[0]);
+
+    invalid_list[0] = &keys[1];
+    invalid_list[1] = &keys[0];
+    invalid_list[2] = &invalid;
+    CHECK(!secp521r1_ec_pubkey_sort(invalid_list, 3));
+    CHECK(invalid_list[0] == &keys[1] && invalid_list[1] == &keys[0] && invalid_list[2] == &invalid);
+    invalid_list[2] = NULL;
+    CHECK(!secp521r1_ec_pubkey_sort(invalid_list, 3));
+    CHECK(invalid_list[0] == &keys[1] && invalid_list[1] == &keys[0] && invalid_list[2] == NULL);
+
+    CHECK(secp521r1_ec_pubkey_sort(sorted, COUNT));
+    for (i = 0; i < COUNT; ++i) {
+        size_t index = 0;
+
+        while (index < COUNT && sorted[i] != &keys[index]) {
+            ++index;
+        }
+        CHECK(index < COUNT && seen[index]++ == 0);
+        if (previous != NULL) {
+            CHECK(memcmp(previous, encoded[index], sizeof(encoded[index])) <= 0);
+        }
+        previous = encoded[index];
+    }
+    CHECK(secp521r1_ec_pubkey_sort(sorted, COUNT));
+    for (i = 1; i < COUNT; ++i) {
+        CHECK(secp521r1_ec_pubkey_cmp(sorted[i - 1], sorted[i]) <= 0);
+    }
+    BN_free(scalar);
+    EC_POINT_free(point);
+}
+
 int main(void) {
     EC_GROUP *group = EC_GROUP_new_by_curve_name(NID_secp521r1);
 
     CHECK(group != NULL);
     check_keys(group);
+    check_public_key_order(group);
     check_encoding_and_agreement(group);
     check_ecdh_derivation(group);
     EC_GROUP_free(group);

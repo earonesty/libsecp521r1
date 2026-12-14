@@ -188,6 +188,70 @@ int secp521r1_ec_pubkey_serialize(uint8_t *out, size_t *length,
     return 1;
 }
 
+static int pubkey_cmp_valid(const secp521r1_pubkey *a, const secp521r1_pubkey *b) {
+    /* Opaque keys store canonical big-endian x and y. The compressed
+     * prefix orders the parity bit before the x coordinate. */
+    const int parity = (a->data[2 * FE_BYTES - 1] & 1) - (b->data[2 * FE_BYTES - 1] & 1);
+
+    return parity != 0 ? parity : memcmp(a->data, b->data, FE_BYTES);
+}
+
+int secp521r1_ec_pubkey_cmp(const secp521r1_pubkey *a, const secp521r1_pubkey *b) {
+    point validated;
+    const int a_valid = pubkey_load(&validated, a);
+    const int b_valid = pubkey_load(&validated, b);
+
+    if (!a_valid || !b_valid) {
+        return a_valid - b_valid;
+    }
+    return pubkey_cmp_valid(a, b);
+}
+
+static void pubkey_sift_down(const secp521r1_pubkey **keys, size_t root, size_t count) {
+    const secp521r1_pubkey *key = keys[root];
+
+    while (root < count / 2) {
+        size_t child = 2 * root + 1;
+
+        if (child + 1 < count && pubkey_cmp_valid(keys[child], keys[child + 1]) < 0) {
+            ++child;
+        }
+        if (pubkey_cmp_valid(key, keys[child]) >= 0) {
+            break;
+        }
+        keys[root] = keys[child];
+        root = child;
+    }
+    keys[root] = key;
+}
+
+int secp521r1_ec_pubkey_sort(const secp521r1_pubkey **keys, size_t count) {
+    point validated;
+    size_t i;
+
+    if (keys == NULL) {
+        return 0;
+    }
+    /* Validate every member before rearranging the array. The heap can
+     * then compare the canonical encodings without reloading points. */
+    for (i = 0; i < count; ++i) {
+        if (!pubkey_load(&validated, keys[i])) {
+            return 0;
+        }
+    }
+    for (i = count / 2; i > 0; --i) {
+        pubkey_sift_down(keys, i - 1, count);
+    }
+    for (i = count; i > 1; --i) {
+        const secp521r1_pubkey *maximum = keys[0];
+
+        keys[0] = keys[i - 1];
+        keys[i - 1] = maximum;
+        pubkey_sift_down(keys, 0, i - 1);
+    }
+    return 1;
+}
+
 int secp521r1_ec_pubkey_negate(secp521r1_pubkey *key) {
     point p;
 

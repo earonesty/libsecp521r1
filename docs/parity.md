@@ -10,7 +10,7 @@ verified increment to GitHub and check the hosted CI result.
 
 | Area | Upstream reference | P-521 acceptance evidence |
 | --- | --- | --- |
-| Core and optional modules | `include/`, `src/secp256k1.c`, ECDH, recovery and extrakeys modules | Secret-key validation, creation and tweaks, point parsing, serialization and combination, ECDSA signing and verification, strict DER and compact signatures, low-S policy, ECDH, recovery, and x-only operations with a specified encoding. Test error returns, output contracts, and preallocated contexts. |
+| Core and optional modules | `include/`, `src/secp256k1.c`, ECDH, recovery and extrakeys modules | Secret-key validation, creation and tweaks, point parsing, serialization, comparison, sorting and combination, ECDSA signing and verification, strict DER and compact signatures, low-S policy, ECDH, recovery, and x-only operations with a specified encoding. Test error returns, output contracts, and preallocated contexts. |
 | Protocol-specific modules | Schnorr signatures (BIP-340), MuSig2 (BIP-327), ElligatorSwift (BIP-324), Silent Payments (BIP-352) | Record applicability per module and require a protocol specification, domain separation, interoperable vectors, and review for any P-521 adaptation. Existing Bitcoin encodings specify secp256k1. |
 | Arithmetic and multiplication | `src/field*`, `src/scalar*`, `src/modinv*`, `src/group*`, `src/ecmult*` | Verify reduction modulo the P-521 prime and independently modulo the group order. Exercise the portable limb backend and any optimized backend against a big-integer oracle. Measure fixed-base precomputation and joint public multiplication. Any curve-specific optimization needs a P-521 derivation. |
 | Secret handling | `src/ctime_tests.c`, `src/checkmem.h`, context randomization, constant-time table selection and clearing | Document secret inputs, declassification points, failure semantics and threat model. Exercise secret-key paths with taint analysis across optimized compiler builds, collect statistical timing data, and review blinding and clearing. |
@@ -897,6 +897,17 @@ fixed seed for this target.
 Debug sanitizer builds use Clang's `-O1` so the operation checks can
 exercise scalar multiplication within a short CI run.
 
+## Full public-key ordering
+
+Full public-key comparison and sorting follow the compressed SEC 1 byte
+order specified by [libsecp256k1][upstream-pubkey-order]. An even Y prefix
+sorts before an odd Y prefix, then the X coordinates sort in big-endian
+order. Comparison orders null and invalid keys before valid keys. Sorting
+validates every key before moving any pointers, so it reports a malformed
+member without rearranging the input. The in-place heapsort uses constant
+auxiliary storage. OpenSSL-generated compressed encodings serve as the
+ordering oracle, including opposite Y parities and duplicate keys.
+
 ## X-only public keys and keypairs
 
 The 66-byte P-521 x-only encoding is the x coordinate of the SEC 1
@@ -988,8 +999,8 @@ python3 tools/check-coverage.py build-coverage
 
 Use a fresh build directory for each run when comparing coverage, since
 GCC accumulates counters across test runs. On GCC 13.3.0 the wide build
-exercised 1,846 instrumented lines and 617 branch outcomes, and the
-portable build exercised 1,894 lines and 577 branch outcomes.
+exercised 1,881 instrumented lines and 641 branch outcomes, and the
+portable build exercised 1,929 lines and 601 branch outcomes.
 
 ## Context blinding
 
@@ -1120,6 +1131,7 @@ The common-denominator table screened at 0.73 unblinded and 1.82
 blinded for ECDH (GCC 13.3.0, CPU 2, seed 3253, 20,000 samples each).
 
 [upstream]: https://github.com/bitcoin-core/secp256k1/tree/6e2c8bc4ecdc6e71dbe7a368f360d8d453ce435d
+[upstream-pubkey-order]: https://github.com/bitcoin-core/secp256k1/blob/6e2c8bc4ecdc6e71dbe7a368f360d8d453ce435d/include/secp256k1.h#L493-L520
 [upstream-ecdh]: https://github.com/bitcoin-core/secp256k1/blob/6e2c8bc4ecdc6e71dbe7a368f360d8d453ce435d/include/secp256k1_ecdh.h
 [upstream-odd-table]: https://github.com/bitcoin-core/secp256k1/blob/6e2c8bc4ecdc6e71dbe7a368f360d8d453ce435d/src/ecmult_impl.h#L73-L110
 [openssl-35]: https://github.com/openssl/openssl/releases/tag/openssl-3.5.10

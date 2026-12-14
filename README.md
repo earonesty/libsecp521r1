@@ -6,7 +6,7 @@ reference for APIs, implementation review, security testing, build support, and
 documentation.
 
 The current public C API covers private-key validation and tweaks, public-key
-creation, combination and tweaks, compressed and uncompressed SEC 1 encoding,
+creation, comparison, sorting, combination and tweaks, compressed and uncompressed SEC 1 encoding,
 raw SEC 1 ECDH, ECDH with a protocol-supplied derivation callback, and
 ECDSA signing, verification, and recovery for precomputed digests.
 ECDSA uses HMAC-SHA-512 for deterministic nonces by default and accepts a

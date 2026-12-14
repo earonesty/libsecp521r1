@@ -98,6 +98,15 @@ SECP521R1_EXPORT int secp521r1_ec_pubkey_parse(secp521r1_pubkey *out, const uint
 SECP521R1_EXPORT int secp521r1_ec_pubkey_serialize(uint8_t *out, size_t *length,
                                                  const secp521r1_pubkey *key, secp521r1_encoding encoding);
 
+/* Compare full public keys by lexicographic compressed SEC 1 encoding.
+ * Invalid and null keys compare equal and sort before valid keys. */
+SECP521R1_EXPORT int secp521r1_ec_pubkey_cmp(const secp521r1_pubkey *a, const secp521r1_pubkey *b);
+
+/* Sort an array of pointers to valid public keys in the same order.
+ * An empty array is allowed. A null array or an invalid or null member
+ * returns 0 without changing the array. The key objects are read-only. */
+SECP521R1_EXPORT int secp521r1_ec_pubkey_sort(const secp521r1_pubkey **keys, size_t count);
+
 /* These operations take public points and public tweaks. On failure they
  * clear their writable output. Combine requires at least one input and
  * accepts an output that aliases an input. A sum of infinity is a failure. */
