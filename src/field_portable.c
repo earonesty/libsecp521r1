@@ -34,7 +34,7 @@ void fe_add(fe *out, const fe *a, const fe *b) {
     fe_reduce(out);
 }
 
-enum { PACKED_LIMBS = 18, PACKED_BITS = 29 };
+enum { PACKED_HALF_LIMBS = 9, PACKED_LIMBS = 2 * PACKED_HALF_LIMBS, PACKED_BITS = 29 };
 static const uint32_t packed_mask = (UINT32_C(1) << PACKED_BITS) - 1;
 
 /* Pack only for products. The public field representation and other
@@ -86,21 +86,55 @@ static void unpack(fe *out, const uint64_t columns[PACKED_LIMBS]) {
 
 #include "field_portable_columns.inc"
 
+static void combine(uint64_t out[PACKED_LIMBS], const uint64_t lower[PACKED_LIMBS],
+                    const uint64_t upper[PACKED_LIMBS], const uint64_t sums[PACKED_LIMBS]) {
+    unsigned i;
+
+    /* The middle coefficients are the product of sums minus the two
+     * half-products. The subtraction cannot underflow. The upper
+     * product and the high half of the middle product wrap with weight
+     * two because 18*29 = 522. */
+    for (i = 0; i < PACKED_HALF_LIMBS; ++i) {
+        const unsigned j = i + PACKED_HALF_LIMBS;
+        const uint64_t middle_low = sums[i] - lower[i] - upper[i];
+        const uint64_t middle_high = sums[j] - lower[j] - upper[j];
+
+        out[i] = lower[i] + 2 * (upper[i] + middle_high);
+        out[j] = lower[j] + 2 * upper[j] + middle_low;
+    }
+}
+
 void fe_mul(fe *out, const fe *a, const fe *b) {
     uint32_t x[PACKED_LIMBS], y[PACKED_LIMBS];
-    uint64_t columns[PACKED_LIMBS];
+    uint32_t x_sum[PACKED_HALF_LIMBS], y_sum[PACKED_HALF_LIMBS];
+    uint64_t columns[PACKED_LIMBS], lower[PACKED_LIMBS], upper[PACKED_LIMBS], sums[PACKED_LIMBS];
+    unsigned i;
 
     pack(x, a);
     pack(y, b);
-    portable_mul_columns(columns, x, y);
+    for (i = 0; i < PACKED_HALF_LIMBS; ++i) {
+        x_sum[i] = x[i] + x[i + PACKED_HALF_LIMBS];
+        y_sum[i] = y[i] + y[i + PACKED_HALF_LIMBS];
+    }
+    portable_mul_columns(lower, x, y);
+    portable_mul_columns(upper, x + PACKED_HALF_LIMBS, y + PACKED_HALF_LIMBS);
+    portable_mul_columns(sums, x_sum, y_sum);
+    combine(columns, lower, upper, sums);
     unpack(out, columns);
 }
 
 void fe_square(fe *out, const fe *a) {
-    uint32_t x[PACKED_LIMBS];
-    uint64_t columns[PACKED_LIMBS];
+    uint32_t x[PACKED_LIMBS], sum[PACKED_HALF_LIMBS];
+    uint64_t columns[PACKED_LIMBS], lower[PACKED_LIMBS], upper[PACKED_LIMBS], sums[PACKED_LIMBS];
+    unsigned i;
 
     pack(x, a);
-    portable_square_columns(columns, x);
+    for (i = 0; i < PACKED_HALF_LIMBS; ++i) {
+        sum[i] = x[i] + x[i + PACKED_HALF_LIMBS];
+    }
+    portable_square_columns(lower, x);
+    portable_square_columns(upper, x + PACKED_HALF_LIMBS);
+    portable_square_columns(sums, sum);
+    combine(columns, lower, upper, sums);
     unpack(out, columns);
 }

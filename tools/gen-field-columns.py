@@ -3,36 +3,36 @@
 import argparse
 
 
-def columns(limbs, accumulator, square, scale_operand):
-    sums = [[] for _ in range(limbs)]
+def columns(limbs, accumulator, square, fold):
+    sums = [[] for _ in range(limbs if fold else 2 * limbs)]
     for i in range(limbs):
         for j in range(i if square else 0, limbs):
-            column = (i + j) % limbs
-            # Both radices wrap at bit 522, which doubles the term mod p.
-            shift = (i + j >= limbs) + (square and i != j)
+            # The wide schedule folds at bit 522. The portable schedule
+            # leaves the half-products unfolded for Karatsuba.
+            wraps = fold and i + j >= limbs
+            column = i + j - (limbs if wraps else 0)
+            shift = wraps + (square and i != j)
             left = f"x[{i}]"
             right = f"{'x' if square else 'y'}[{j}]"
-            if shift and scale_operand:
+            if shift:
                 left = f"({left} << {shift})"
-            term = f"({accumulator}){left} * {right}"
-            if shift and not scale_operand:
-                term = f"({term} << {shift})"
-            sums[column].append(term)
+            sums[column].append(f"({accumulator}){left} * {right}")
     return sums
 
 
 def emit(backend, square):
     if backend == "wide":
-        limbs, length, word, accumulator = 9, "WIDE_LIMBS", "uint64_t", "uint128"
+        length, output, word, accumulator = "WIDE_LIMBS", "WIDE_LIMBS", "uint64_t", "uint128"
         inline = "WIDE_INLINE"
     else:
-        limbs, length, word, accumulator = 18, "PACKED_LIMBS", "uint32_t", "uint64_t"
+        length, output, word, accumulator = "PACKED_HALF_LIMBS", "PACKED_LIMBS", "uint32_t", "uint64_t"
         inline = "static inline"
     right = "" if square else f", const {word} y[{length}]"
     name = f"{backend}_{'square' if square else 'mul'}_columns"
-    print(f"{inline} void {name}({accumulator} out[{length}], const {word} x[{length}]{right}) {{")
-    for i, terms in enumerate(columns(limbs, accumulator, square, backend == "wide")):
-        print(f"    out[{i}] = " + "\n        + ".join(terms) + ";")
+    print(f"{inline} void {name}({accumulator} out[{output}], const {word} x[{length}]{right}) {{")
+    for i, terms in enumerate(columns(9, accumulator, square, backend == "wide")):
+        expression = "\n        + ".join(terms) if terms else "0"
+        print(f"    out[{i}] = {expression};")
     print("}")
 
 

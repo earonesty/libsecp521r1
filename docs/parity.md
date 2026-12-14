@@ -78,12 +78,15 @@ to exercise the compiled mask and carry handling.
 Squaring exploits symmetry by computing one triangle of the limb-product
 matrix and the diagonal. It shares modular reduction with general
 multiplication. Both operations pack the canonical input words into 18
-radix-`2^29` digits. As in the wide backend, terms past bit 522
-wrap with weight two. Each column contains at most 35 products of
-two 29-bit digits, counting weights. The column and its incoming carry
-fit in 64 bits. The reducer folds at bit 521 and unpacks back into
-canonical 32-bit words. The two backends share the column generator,
-which CI runs and compares with the checked-in source.
+radix-`2^29` digits. Karatsuba splits each input into two nine-digit
+halves. It forms the two half-products and the product of the two sums
+of halves, which gives the cross terms after subtracting the
+half-products. Even the product of sums is bounded by nine products
+of two 30-bit digits per column. When combining the three parts,
+terms past bit 522 wrap with weight two. The combined column and its
+incoming carry fit in 64 bits. The reducer folds at bit 521 and unpacks
+back into canonical 32-bit words. The two backends share the column
+generator, which CI runs and compares with the checked-in source.
 
 To compare multiplication and squaring on the same input chain, run the
 benchmark in a Release build. It reports five CPU-time samples and
@@ -102,15 +105,22 @@ samples was 128.6 ns for generic multiplication and 111.0 ns for squaring with
 GCC 13.3.0. With Clang 18.1.3 the respective medians were 120.7 ns and 123.7 ns.
 These measurements cover field operations on one host.
 
-On the same Ryzen host with GCC 13.3.0 Release, two alternating
-five-sample runs of 300,000 operations measured squaring medians of
-146–147 ns at `525ef07` and 95–100 ns with the radix-`2^29`
-columns. Multiplication medians moved from 167–183 ns to 157–159 ns.
-The paired ECDH benchmark on CPU 2 used six 400-operation samples per
-run. Portable raw ECDH medians moved from 993–1,072 µs to 790–808 µs,
-and blinded medians moved from 1,221–1,334 µs to 969–982 µs.
-OpenSSL 3.5.10 EVP measured 219–220 µs in the new runs using its
-native optimized method.
+The first radix-`2^29` implementation at `977d8ce` computed all
+18 columns directly. Compared with `525ef07`, it reduced GCC Release
+portable ECDH medians from 993–1,072 µs to 790–808 µs raw and from
+1,221–1,334 µs to 969–982 µs blinded. Clang 18 was slower with that
+implementation. The nine-digit split keeps the generated arithmetic
+smaller and saves 81 digit multiplications per field multiplication
+and 36 per square.
+
+With the nine-digit split on the Ryzen 9 8945HS, each range below spans
+two runs of six 450-operation samples on CPU 2. The starting revision
+for both compilers is `525ef07`, before radix-`2^29` products.
+
+| Release compiler | Raw before (µs) | Raw with split (µs) | Blinded before (µs) | Blinded with split (µs) | OpenSSL 3.5.10 EVP in split runs (µs) |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| GCC 13.3.0 | 996–1,070 | 798–805 | 1,226–1,232 | 988–993 | 239–246 |
+| Clang 18.1.3 | 994–1,091 | 853–920 | 1,208–1,323 | 1,028–1,088 | 230–243 |
 
 ## Scalar arithmetic
 
@@ -823,7 +833,7 @@ python3 tools/check-coverage.py build-coverage
 Use a fresh build directory for each run when comparing coverage, since
 GCC accumulates counters across test runs. On GCC 13.3.0 the wide build
 exercised 1,775 instrumented lines and 539 branch outcomes, and the
-portable build exercised 2,147 lines and 519 branch outcomes.
+portable build exercised 1,799 lines and 525 branch outcomes.
 
 ## Context blinding
 
