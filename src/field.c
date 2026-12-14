@@ -46,6 +46,19 @@ void fe_negate(fe *out, const fe *a) {
     fe_sub(out, &fe_zero, a);
 }
 
+void fe_scale_pow2(fe *out, const fe *a, unsigned shift) {
+    const uint32_t wrap = a->limb[FE_LIMBS - 1] >> (TOP_BITS - shift);
+    unsigned i;
+
+    /* Since 2^521 = 1 modulo p, scaling rotates the 521 bits. A
+     * rotation cannot turn a canonical value into the all-ones p. */
+    for (i = FE_LIMBS - 1; i > 0; --i) {
+        out->limb[i] = (a->limb[i] << shift) | (a->limb[i - 1] >> (LIMB_BITS - shift));
+    }
+    out->limb[FE_LIMBS - 1] &= TOP_MASK;
+    out->limb[0] = (a->limb[0] << shift) | wrap;
+}
+
 uint32_t fe_equal(const fe *a, const fe *b) {
     return limbs_equal(a->limb, b->limb);
 }

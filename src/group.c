@@ -21,7 +21,7 @@ typedef struct {
 static void fe_triple(fe *out, const fe *a) {
     fe twice;
 
-    fe_add(&twice, a, a);
+    fe_scale_pow2(&twice, a, 1);
     fe_add(out, &twice, a);
 }
 
@@ -116,16 +116,15 @@ void point_double(point *out, const point *p) {
     fe_square(&yy, &p->y);
     fe_square(&zz, &p->z);
     fe_mul(&xy, &p->x, &p->y);
-    fe_add(&xy, &xy, &xy);
+    fe_scale_pow2(&xy, &xy, 1);
     fe_mul(&xz, &p->x, &p->z);
-    fe_add(&xz, &xz, &xz);
+    fe_scale_pow2(&xz, &xz, 1);
     fe_mul(&yz, &p->y, &p->z);
-    fe_add(&yz, &yz, &yz);
+    fe_scale_pow2(&yz, &yz, 1);
     point_addition_terms(&terms, &xx, &yy, &zz, &xz);
     point_sum_xy(out, &terms, &xy, &yz);
     fe_mul(&out->z, &yz, &yy);
-    fe_add(&out->z, &out->z, &out->z);
-    fe_add(&out->z, &out->z, &out->z);
+    fe_scale_pow2(&out->z, &out->z, 2);
 }
 
 void point_negate(point *out, const point *p) {
@@ -179,18 +178,15 @@ static void jacobian_double(jacobian_point *p) {
     fe_mul(&alpha, &sum, &difference);
     fe_triple(&alpha, &alpha);
     fe_mul(&p->z, &p->z, &p->y);
-    fe_add(&p->z, &p->z, &p->z);
-    fe_add(&beta, &beta, &beta);
-    fe_add(&beta, &beta, &beta);
-    fe_add(&sum, &beta, &beta);
+    fe_scale_pow2(&p->z, &p->z, 1);
+    fe_scale_pow2(&sum, &beta, 3);
+    fe_scale_pow2(&beta, &beta, 2);
     fe_square(&p->x, &alpha);
     fe_sub(&p->x, &p->x, &sum);
     fe_sub(&difference, &beta, &p->x);
     fe_mul(&p->y, &alpha, &difference);
     fe_square(&gamma, &gamma);
-    fe_add(&gamma, &gamma, &gamma);
-    fe_add(&gamma, &gamma, &gamma);
-    fe_add(&gamma, &gamma, &gamma);
+    fe_scale_pow2(&gamma, &gamma, 3);
     fe_sub(&p->y, &p->y, &gamma);
 }
 

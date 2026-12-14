@@ -18,6 +18,8 @@ void fe_encode(uint8_t bytes[FE_BYTES], const fe *in);
 void fe_add(fe *out, const fe *a, const fe *b);
 /* Inputs must be canonical. The output may alias either operand. */
 void fe_sub(fe *out, const fe *a, const fe *b);
+/* Multiply a canonical input by 2^shift. The shift is public and in [1, 3]. */
+void fe_scale_pow2(fe *out, const fe *a, unsigned shift);
 void fe_mul(fe *out, const fe *a, const fe *b);
 void fe_square(fe *out, const fe *a);
 void fe_negate(fe *out, const fe *a);

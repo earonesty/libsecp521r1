@@ -40,6 +40,7 @@ static void decode_bn(fe *value, const BIGNUM *number) {
 static void check_pair(const BIGNUM *x, const BIGNUM *y, const BIGNUM *prime, BN_CTX *ctx) {
     fe a, b, result;
     BIGNUM *want;
+    unsigned shift;
 #ifdef SECP521R1_TEST_FIELD_REFERENCE
     fe reference;
 #endif
@@ -74,6 +75,15 @@ static void check_pair(const BIGNUM *x, const BIGNUM *y, const BIGNUM *prime, BN
     result = b;
     fe_sub(&result, &a, &result);
     check_encoded(&result, want);
+
+    for (shift = 1; shift <= 3; ++shift) {
+        CHECK(BN_mod_lshift(want, x, (int)shift, prime, ctx));
+        fe_scale_pow2(&result, &a, shift);
+        check_encoded(&result, want);
+        result = a;
+        fe_scale_pow2(&result, &result, shift);
+        check_encoded(&result, want);
+    }
 
     CHECK(BN_mod_mul(want, x, y, prime, ctx));
     fe_mul(&result, &a, &b);

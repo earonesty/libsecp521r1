@@ -188,6 +188,15 @@ went from 1,042–1,117 µs at `2104253` to 806–818 µs after the coordinate
 change. Blinded medians went from 1,275–1,361 µs to 959–985 µs.
 OpenSSL EVP medians across these runs were 277–295 µs.
 
+The doubling formulas also scale canonical residues by powers of two.
+Since `2^521` is one modulo the field prime, a fixed 521-bit rotation
+implements each scale directly. OpenSSL BIGNUM tests cover shifts of
+one through three, including in-place updates and bits that wrap.
+Two alternating runs per build with the same paired workload measured
+raw medians of 764–799 µs at `2188f39` and 652–653 µs with rotations.
+Blinded medians were 920–935 µs and 792–815 µs, respectively. OpenSSL
+EVP measured 253–255 µs in the rotation runs.
+
 Memcheck covers table selection, point arithmetic and affine conversion
 with secret scalar and coordinate inputs. OpenSSL differential tests cover
 unblinded and maximally blinded scalar inputs, including in-place output.
