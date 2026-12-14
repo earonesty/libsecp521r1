@@ -52,10 +52,9 @@ if(field_backend STREQUAL "wide")
 endif()
 
 add_library(secp521r1_arithmetic OBJECT
-    src/field.c src/field_${field_backend}.c src/scalar.c src/sha512.c src/nonce.c)
+    src/field.c src/field_${field_backend}.c src/inverse.c src/scalar.c src/sha512.c src/nonce.c)
 target_include_directories(secp521r1_arithmetic PUBLIC src)
 if(field_backend STREQUAL "wide")
-    target_sources(secp521r1_arithmetic PRIVATE src/inverse_wide.c)
     target_compile_definitions(secp521r1_arithmetic PRIVATE SECP521R1_WIDE_SCALAR)
 endif()
 add_library(secp521r1_group OBJECT src/group.c)

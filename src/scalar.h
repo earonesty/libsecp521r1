@@ -31,8 +31,6 @@ void scalar_sub(scalar *out, const scalar *a, const scalar *b);
 void scalar_mul(scalar *out, const scalar *a, const scalar *b);
 void scalar_negate(scalar *out, const scalar *a);
 void scalar_inverse(scalar *out, const scalar *a);
-/* Public-input inversion. The portable backend may take variable time. */
-void scalar_inverse_var(scalar *out, const scalar *a);
 /* Variable-time binary GCD, also used as an independent test reference. */
 void scalar_inverse_binary_var(scalar *out, const scalar *a);
 uint32_t scalar_equal(const scalar *a, const scalar *b);

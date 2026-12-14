@@ -1,9 +1,7 @@
 #include "field.h"
 #include "clear.h"
 
-#ifdef SECP521R1_FIELD_WIDE
-#include "inverse_wide.h"
-#endif
+#include "inverse.h"
 
 enum { TOP_BITS = 9, TOP_MASK = (1 << TOP_BITS) - 1 };
 
@@ -164,7 +162,6 @@ static void fe_square_n(fe *out, const fe *a, unsigned count) {
 }
 
 void fe_inverse(fe *out, const fe *a) {
-#ifdef SECP521R1_FIELD_WIDE
     static const uint32_t prime[FE_LIMBS] = {
         UINT32_MAX, UINT32_MAX, UINT32_MAX, UINT32_MAX, UINT32_MAX, UINT32_MAX,
         UINT32_MAX, UINT32_MAX, UINT32_MAX, UINT32_MAX, UINT32_MAX, UINT32_MAX,
@@ -173,33 +170,9 @@ void fe_inverse(fe *out, const fe *a) {
     uint32_t words[FE_LIMBS];
 
     fe_export_words(words, a);
-    inverse_wide(words, words, prime, UINT64_MAX);
+    inverse_fixed(words, words, prime, UINT64_MAX);
     fe_import_words(out, words);
     secure_clear(words, sizeof(words));
-#else
-    fe x2, x4, x, squared;
-    unsigned bits;
-
-    /* xk denotes a^(2^k - 1). Build x512 by doubling that run of
-     * ones, append 4 + 2 + 1 ones, then append 01 for p - 2. */
-    fe_square(&x2, a);
-    fe_mul(&x2, &x2, a);
-    fe_square_n(&x4, &x2, 2);
-    fe_mul(&x4, &x4, &x2);
-    x = x4;
-    for (bits = 4; bits < 512; bits *= 2) {
-        fe_square_n(&squared, &x, bits);
-        fe_mul(&x, &squared, &x);
-    }
-    fe_square_n(&x, &x, 4);
-    fe_mul(&x, &x, &x4);
-    fe_square_n(&x, &x, 2);
-    fe_mul(&x, &x, &x2);
-    fe_square(&x, &x);
-    fe_mul(&x, &x, a);
-    fe_square_n(&x, &x, 2);
-    fe_mul(out, &x, a);
-#endif
 }
 
 uint32_t fe_sqrt(fe *out, const fe *a) {

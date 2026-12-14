@@ -1,9 +1,7 @@
 #include "scalar.h"
 #include "clear.h"
 
-#ifdef SECP521R1_WIDE_SCALAR
-#include "inverse_wide.h"
-#endif
+#include "inverse.h"
 
 /* NIST SP 800-186, section 3.2.1.5. Limbs are little-endian. */
 static const scalar order = {{
@@ -161,42 +159,12 @@ void scalar_negate(scalar *out, const scalar *a) {
 }
 
 void scalar_inverse(scalar *out, const scalar *a) {
-#ifdef SECP521R1_WIDE_SCALAR
     scalar raw;
 
     scalar_montgomery_mul(&raw, a, &one);
-    inverse_wide(raw.limb, raw.limb, order.limb, UINT64_C(0x22d0a33286566a39));
+    inverse_fixed(raw.limb, raw.limb, order.limb, UINT64_C(0x22d0a33286566a39));
     scalar_montgomery_mul(out, &raw, &r_squared);
     secure_clear(&raw, sizeof(raw));
-#else
-    scalar powers[15], value = *a;
-    scalar exponent = order;
-    unsigned bit = 520, i;
-
-    /* n is prime. Raise a to the fixed exponent n-2, starting from its
-     * leading one, then processing one nibble at a time. Branches and
-     * table indices depend only on the public exponent. */
-    exponent.limb[0] -= 2u;
-    powers[0] = *a;
-    for (i = 1; i < sizeof(powers) / sizeof(powers[0]); ++i) {
-        scalar_mul(&powers[i], &powers[i - 1], a);
-    }
-    while (bit > 0) {
-        unsigned digit;
-
-        bit -= 4;
-        digit = (exponent.limb[bit / LIMB_BITS] >> (bit % LIMB_BITS)) & 15u;
-        for (i = 0; i < 4; ++i) {
-            scalar_mul(&value, &value, &value);
-        }
-        if (digit != 0) {
-            scalar_mul(&value, &value, &powers[digit - 1]);
-        }
-    }
-    *out = value;
-    secure_clear(&value, sizeof(value));
-    secure_clear(powers, sizeof(powers));
-#endif
 }
 
 static void scalar_shift_right_one(scalar *value) {
@@ -256,14 +224,6 @@ void scalar_inverse_binary_var(scalar *out, const scalar *a) {
         }
     }
     *out = y;
-}
-
-void scalar_inverse_var(scalar *out, const scalar *a) {
-#ifdef SECP521R1_WIDE_SCALAR
-    scalar_inverse(out, a);
-#else
-    scalar_inverse_binary_var(out, a);
-#endif
 }
 
 uint32_t scalar_equal(const scalar *a, const scalar *b) {

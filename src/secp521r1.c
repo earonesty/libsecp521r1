@@ -729,7 +729,7 @@ int secp521r1_ecdsa_verify_sha512(const secp521r1_ecdsa_signature *signature,
         return 0;
     }
     digest_scalar(&u, digest);
-    scalar_inverse_var(&s, &s);
+    scalar_inverse(&s, &s);
     scalar_mul(&u, &u, &s);
     scalar_mul(&v, &r, &s);
     point_mul_double_var(&sum, &u, &q, &v);
@@ -773,7 +773,7 @@ int secp521r1_ecdsa_recover_sha512(secp521r1_pubkey *out, const secp521r1_ecdsa_
     /* SEC 1 section 4.1.6. Since the curve has cofactor one, a
      * validated finite point is already in the subgroup of order n. */
     digest_scalar(&u, digest);
-    scalar_inverse_var(&r, &r);
+    scalar_inverse(&r, &r);
     scalar_mul(&u, &u, &r);
     scalar_negate(&u, &u);
     scalar_mul(&v, &s, &r);

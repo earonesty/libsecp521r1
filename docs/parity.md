@@ -61,9 +61,9 @@ outcomes in `src/field.c`. This measurement covers the initial field routines.
 ## Portable field arithmetic
 
 The field implementation folds at bit 521 using the P-521 modulus from
-SP 800-186 and keeps residues canonical. Inversion uses a fixed exponentiation
-chain for `p - 2`. The upstream field uses safegcd for inversion and a fixed
-exponent for its square-root candidate. The P-521 square-root exponent
+SP 800-186 and keeps residues canonical. Like upstream, the field uses
+safegcd for inversion and a fixed exponent for its square-root candidate.
+The P-521 square-root exponent
 `(p + 1) / 4` is a single power of two, so repeated squaring suffices. The
 implementation verifies the candidate and clears the output for a nonsquare.
 
@@ -111,23 +111,23 @@ with internal Montgomery representatives just below `n`.
 
 The upstream scalar layer uses specialized reduction and separate safegcd
 inversions for secret and public operands. P-521 eliminates low words using
-Montgomery reduction. Portable secret inversion uses four-bit windows of
-the fixed exponent `n - 2`. The wide backend uses the same fixed-schedule
-inversion for both fields and scalars, including public scalars.
+Montgomery reduction. Both P-521 backends use fixed-schedule inversion for
+fields and scalars, including public scalars.
 Field and scalar operations share fixed-width limb multiplication,
 comparisons, conditional selection, and encoding.
 
-Portable verification and recovery use a variable-time binary extended GCD
-inversion. It is the modular inverse form of [HAC algorithm 14.61][hac].
+The independent binary extended GCD reference is the modular inverse form
+of [HAC algorithm 14.61][hac].
 For Montgomery input `t = aR mod n`, initialize integer values
 `(u,v) = (t,n)` and coefficients `(x,y) = (R²,0) mod n`.
 Halving and subtraction preserve `t*x ≡ R²*u` and `t*y ≡ R²*v`
 modulo `n`. Since `n` is odd, coefficient halving adds `n` to an odd
 coefficient before shifting. At termination `u = 0` and, for nonzero
-input, `v = 1`, so `y = a⁻¹R mod n`. The scalar tests compare both
-inversions with OpenSSL, including zero and in-place output.
+input, `v = 1`, so `y = a⁻¹R mod n`. The scalar tests compare the reference
+and fixed-schedule inversion with OpenSSL, including zero and in-place output.
 
-On the Ryzen 9 8945HS with GCC 13.3.0 Release, `bench_scalar 3000`
+Before adopting safegcd, on the Ryzen 9 8945HS with GCC 13.3.0 Release,
+`bench_scalar 3000`
 measured median CPU times of 152.4 µs for fixed-exponent inversion and
 14.8 µs for binary GCD over five alternating samples. This measures
 inversion alone. Signing continues to call the fixed-pattern function.
@@ -149,23 +149,27 @@ inversion, and arithmetic against OpenSSL BIGNUM. Memcheck marks encoded
 scalar inputs secret and exercises both decode paths, arithmetic, comparison,
 selection, and encoding.
 
-### Wide inversion
+### Fixed-schedule inversion
 
-The wide implementation batches [Bernstein–Yang divsteps][safegcd] using
-the signed radix approach in the pinned [libsecp256k1 implementation][modinv64].
-It uses nine radix-`2^62` limbs, starts with `δ = 1`, and applies 26 batches
-of 59 steps. Theorem 11.2 requires at most
-`floor((49 × 521 + 57) / 17) = 1505` steps for either P-521 modulus. The
-schedule runs 1534 steps. Matrix and coefficient operations use fixed
-control flow for field and scalar inputs, including zero.
+The inversion implementation batches [Bernstein–Yang divsteps][safegcd]
+using the signed radix approach in the pinned libsecp256k1
+[wide][modinv64] and [portable][modinv32] implementations. Both start
+with `δ = 1`. Theorem 11.2 requires at most
+`floor((49 × 521 + 57) / 17) = 1505` steps for either P-521 modulus. Wide
+inversion uses nine radix-`2^62` limbs and 26 batches of 59 steps (1534).
+Portable inversion uses 18 radix-`2^30` limbs and 51 batches of 30 steps
+(1530). Matrix and coefficient operations use fixed control flow for
+field and scalar inputs, including zero.
 
 For modulus `m` and input `a`, the integer pair starts at `(m,a)` and the
 coefficients at `(0,1)`, so `f ≡ d×a` and `g ≡ e×a` modulo `m`. The batch
-matrix has row 1-norms bounded by `2^62`. Before dividing a coefficient by
-`2^62`, the code adds `m` to negative coefficients and subtracts a
-multiple of `m` chosen using `m⁻¹ mod 2^62` to clear the bottom digit.
-The correction stays between zero and `2^62−1`, which keeps each result
-in `(-2m,m)`. The working sums fit in signed 128-bit values. Once `g` is
+matrix has row 1-norms bounded by the inversion radix `B`. Before dividing
+a coefficient by `B`, the code adds `m` to negative coefficients and
+subtracts a multiple of `m` chosen using `m⁻¹ mod B` to clear the bottom
+digit. The correction stays between zero and `B−1`, which keeps each
+result in `(-2m,m)`. The working sums fit in signed 128-bit values for
+`B = 2^62` and signed 64-bit values for `B = 2^30`. Unsigned shifts
+implement floor division for signed values. Once `g` is
 zero, the sign of `f` selects the sign of `d`. Two fixed carry passes
 return a value in `[0,m)`. A zero input leaves `d` zero.
 
@@ -185,6 +189,14 @@ In the paired ECDH benchmark, raw medians fell from 238–242 µs to 233–235 �
 and blinded medians from 288–291 µs to 279–281 µs. OpenSSL EVP measured
 about 244 µs in the runs with wide inversion. Both comparisons used
 500 operations per sample and the same four test cases for each build.
+
+The portable implementation was measured on the same processor and CPU
+with 300 operations per sample. Against the portable build at `f04f5e6`,
+its two-run scalar inversion medians fell from 140–141 µs to 7.3–7.5 µs.
+Paired signing medians fell from 473–482 µs to 295–301 µs and blinded
+signing from 479–483 µs to 299–302 µs. Raw ECDH fell from 1,007–1,025 µs
+to 957–979 µs. The OpenSSL EVP comparator on this host uses its own
+native field implementation.
 
 ## Point arithmetic and encoding
 
@@ -781,9 +793,13 @@ The wide inversion change screened on CPU 2 at 2.01 unblinded and 1.32
 blinded for ECDH, and 1.75 unblinded and 1.81 blinded for signing
 (seed 1953, 20,000 samples each). The positive controls exceeded the
 screening threshold.
+The portable inversion change screened on CPU 2 at 0.96 unblinded and
+0.94 blinded for ECDH, and 1.81 unblinded and 0.98 blinded for signing
+(seed 2053, 20,000 samples each). Both backends were built with GCC 13.3.0.
 
 [upstream]: https://github.com/bitcoin-core/secp256k1/tree/6e2c8bc4ecdc6e71dbe7a368f360d8d453ce435d
 [modinv64]: https://github.com/bitcoin-core/secp256k1/blob/6e2c8bc4ecdc6e71dbe7a368f360d8d453ce435d/src/modinv64_impl.h
+[modinv32]: https://github.com/bitcoin-core/secp256k1/blob/6e2c8bc4ecdc6e71dbe7a368f360d8d453ce435d/src/modinv32_impl.h
 [safegcd]: https://troll.iis.sinica.edu.tw/by-publ/recent/safegcd.pdf#page=27
 [openssl-p521]: https://github.com/openssl/openssl/blob/openssl-3.0.13/crypto/ec/ecp_nistp521.c
 [jacobian-double]: https://www.hyperelliptic.org/EFD/g1p/auto-shortw-jacobian-3.html#doubling-dbl-2001-b

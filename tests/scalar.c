@@ -109,7 +109,7 @@ static void check_pair(const BIGNUM *x, const BIGNUM *y, const BIGNUM *n,
 }
 
 static void check_inverse(const BIGNUM *x, const BIGNUM *n, BN_CTX *ctx) {
-    scalar a, inverse, var_in_place;
+    scalar a, inverse;
     BIGNUM *want;
 
     ++test_case;
@@ -124,13 +124,9 @@ static void check_inverse(const BIGNUM *x, const BIGNUM *n, BN_CTX *ctx) {
     }
     scalar_inverse(&inverse, &a);
     check_encoded(&inverse, want);
-    scalar_inverse_var(&inverse, &a);
+    inverse = a;
+    scalar_inverse_binary_var(&inverse, &inverse);
     check_encoded(&inverse, want);
-    scalar_inverse_binary_var(&inverse, &a);
-    check_encoded(&inverse, want);
-    var_in_place = a;
-    scalar_inverse_var(&var_in_place, &var_in_place);
-    check_encoded(&var_in_place, want);
     scalar_inverse(&a, &a);
     check_encoded(&a, want);
     BN_CTX_end(ctx);
@@ -170,6 +166,11 @@ int main(void) {
     BIGNUM *edges[8];
     uint32_t state = UINT32_C(0xca9034a7);
     uint8_t bytes[SCALAR_BYTES];
+#ifdef SECP521R1_FIELD_WIDE
+    const unsigned inversion_digit_bits = 62;
+#else
+    const unsigned inversion_digit_bits = 30;
+#endif
     unsigned i, j;
 
     CHECK(group != NULL && ctx != NULL);
@@ -212,8 +213,8 @@ int main(void) {
     check_pair(x, y, n, half, ctx);
     check_inverse(x, n, ctx);
 
-    /* Carry boundaries in the wide inversion's signed radix. */
-    for (i = 62; i < 521; i += 62) {
+    /* Carry boundaries in the inversion backend's signed radix. */
+    for (i = inversion_digit_bits; i < 521; i += inversion_digit_bits) {
         BN_zero(x);
         CHECK(BN_set_bit(x, (int)i) && BN_sub_word(x, 1));
         check_inverse(x, n, ctx);
