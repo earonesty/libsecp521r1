@@ -242,6 +242,34 @@ of five 150-operation samples changed as follows against
 | ECDSA verification | 1,914.2 | 1,949.3 |
 | Raw ECDH | 1,521.3 | 1,530.8 |
 
+## Wide field arithmetic
+
+The pinned libsecp256k1 selects a wide or portable field implementation
+based on the target compiler's integer support. P-521 follows the same
+approach. The two implementations share encodings, field representation,
+and higher-level arithmetic. The wide backend packs addition into 64-bit
+words and multiplies with nine radix-2^58 limbs and unsigned 128-bit
+accumulators. Since 2^521 is congruent to 1 modulo the P-521 prime,
+each product column that wraps at bit 522 enters the low columns
+multiplied by two. Carry propagation then folds at bit 521 and the final
+mask maps the modulus to zero. See [NIST SP 800-186, appendix G.1.4][folding].
+
+Wide field tests compare boundary cases and generated operands directly
+with the portable implementation and OpenSSL. CI runs the full suite,
+Memcheck, sanitizers, and coverage for both backends.
+
+The following are CPU-time medians in microseconds from five 150-iteration
+samples with `bench_api 150` on a Ryzen 9 8945HS, using CMake Release builds.
+Compare the backends within each compiler. GCC 13.3.0 linked statically
+and Clang 18 linked dynamically.
+
+| Operation | GCC portable | GCC wide | Clang portable | Clang wide |
+| --- | ---: | ---: | ---: | ---: |
+| Key creation | 321.8 | 243.1 | 308.9 | 217.5 |
+| ECDSA signing | 457.2 | 387.2 | 472.1 | 382.8 |
+| ECDSA verification | 1,965.5 | 1,487.0 | 1,746.2 | 1,286.7 |
+| Raw ECDH | 1,531.9 | 1,134.9 | 1,384.2 | 972.4 |
+
 ## Context blinding
 
 Caller-owned preallocated contexts implement seeded blinding for key
@@ -272,6 +300,7 @@ outputs match across contexts, reseeding, resets, and context-free calls.
 
 [upstream]: https://github.com/bitcoin-core/secp256k1/tree/6e2c8bc4ecdc6e71dbe7a368f360d8d453ce435d
 [curve]: https://csrc.nist.gov/pubs/sp/800/186/final
+[folding]: https://nvlpubs.nist.gov/nistpubs/SpecialPublications/NIST.SP.800-186.pdf#page=65
 [ecdsa]: https://csrc.nist.gov/pubs/fips/186-5/final
 [hac]: https://cacr.uwaterloo.ca/hac/about/chap14.pdf
 [rcb]: https://www.microsoft.com/en-us/research/wp-content/uploads/2016/06/complete-2.pdf

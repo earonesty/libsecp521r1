@@ -15,6 +15,12 @@
 
 static unsigned test_case;
 
+#ifdef SECP521R1_TEST_FIELD_REFERENCE
+void fe_reference_add(fe *out, const fe *a, const fe *b);
+void fe_reference_mul(fe *out, const fe *a, const fe *b);
+void fe_reference_square(fe *out, const fe *a);
+#endif
+
 static void check_encoded(const fe *value, const BIGNUM *want) {
     uint8_t actual[FE_BYTES], expected[FE_BYTES];
 
@@ -34,6 +40,9 @@ static void decode_bn(fe *value, const BIGNUM *number) {
 static void check_pair(const BIGNUM *x, const BIGNUM *y, const BIGNUM *prime, BN_CTX *ctx) {
     fe a, b, result;
     BIGNUM *want;
+#ifdef SECP521R1_TEST_FIELD_REFERENCE
+    fe reference;
+#endif
 
     ++test_case;
     BN_CTX_start(ctx);
@@ -45,6 +54,10 @@ static void check_pair(const BIGNUM *x, const BIGNUM *y, const BIGNUM *prime, BN
     CHECK(BN_mod_add(want, x, y, prime, ctx));
     fe_add(&result, &a, &b);
     check_encoded(&result, want);
+#ifdef SECP521R1_TEST_FIELD_REFERENCE
+    fe_reference_add(&reference, &a, &b);
+    CHECK(fe_equal(&reference, &result));
+#endif
     result = a;
     fe_add(&result, &result, &b);
     check_encoded(&result, want);
@@ -65,6 +78,10 @@ static void check_pair(const BIGNUM *x, const BIGNUM *y, const BIGNUM *prime, BN
     CHECK(BN_mod_mul(want, x, y, prime, ctx));
     fe_mul(&result, &a, &b);
     check_encoded(&result, want);
+#ifdef SECP521R1_TEST_FIELD_REFERENCE
+    fe_reference_mul(&reference, &a, &b);
+    CHECK(fe_equal(&reference, &result));
+#endif
     result = a;
     fe_mul(&result, &result, &b);
     check_encoded(&result, want);
@@ -75,6 +92,10 @@ static void check_pair(const BIGNUM *x, const BIGNUM *y, const BIGNUM *prime, BN
     CHECK(BN_mod_sqr(want, x, prime, ctx));
     fe_square(&result, &a);
     check_encoded(&result, want);
+#ifdef SECP521R1_TEST_FIELD_REFERENCE
+    fe_reference_square(&reference, &a);
+    CHECK(fe_equal(&reference, &result));
+#endif
 
     CHECK(fe_equal(&a, &b) == (uint32_t)(BN_cmp(x, y) == 0));
     result = a;
@@ -87,6 +108,25 @@ static void check_pair(const BIGNUM *x, const BIGNUM *y, const BIGNUM *prime, BN
     fe_select(&result, &a, &b, 1);
     check_encoded(&result, y);
     BN_CTX_end(ctx);
+}
+
+static void check_add_modulus(void) {
+    const fe zero = {{0}};
+    fe p, previous, result;
+    unsigned i;
+
+    for (i = 0; i < FE_LIMBS - 1; ++i) {
+        p.limb[i] = UINT32_MAX;
+    }
+    p.limb[FE_LIMBS - 1] = 511;
+    previous = p;
+    --previous.limb[0];
+    fe_add(&result, &p, &zero);
+    CHECK(fe_is_zero(&result));
+    fe_add(&result, &p, &previous);
+    CHECK(fe_equal(&result, &previous));
+    fe_add(&p, &p, &p);
+    CHECK(fe_is_zero(&p));
 }
 
 static void check_sqrt(const BIGNUM *x, const BIGNUM *prime, BN_CTX *ctx) {
@@ -179,6 +219,7 @@ int main(void) {
     uint32_t state = UINT32_C(0x12678abc);
     unsigned i, j;
 
+    check_add_modulus();
     CHECK(ctx != NULL);
     BN_CTX_start(ctx);
     prime = BN_CTX_get(ctx);

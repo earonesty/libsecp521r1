@@ -7,28 +7,34 @@ permissions:
 
 jobs:
   linux:
-    name: ${{ matrix.name }}
+    name: ${{ matrix.name }} (${{ matrix.backend }})
     runs-on: ubuntu-24.04
     strategy:
       fail-fast: false
       matrix:
+        backend: [portable, wide]
+        check: [gcc-release, clang-release, clang-sanitizers, gcc-coverage]
         include:
-          - name: GCC release
+          - check: gcc-release
+            name: GCC release
             cc: gcc
             config: Release
             cflags: -Werror
             ctime: 'ON'
-          - name: Clang release
+          - check: clang-release
+            name: Clang release
             cc: clang
             config: Release
             cflags: -Werror
             ctime: 'ON'
             shared: 'ON'
-          - name: Clang sanitizers
+          - check: clang-sanitizers
+            name: Clang sanitizers
             cc: clang
             config: Debug
             cflags: -Werror -fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer
-          - name: GCC coverage
+          - check: gcc-coverage
+            name: GCC coverage
             cc: gcc
             config: Debug
             cflags: -Werror --coverage
@@ -51,11 +57,12 @@ jobs:
           cmake -S . -B build -DCMAKE_BUILD_TYPE=${{ matrix.config }}
           -DSECP521R1_CTIME_TESTS=${{ matrix.ctime || 'OFF' }}
           -DBUILD_SHARED_LIBS=${{ matrix.shared || 'OFF' }}
+          -DSECP521R1_FIELD_BACKEND=${{ matrix.backend }}
           -DSECP521R1_BENCHMARKS=ON
       - run: cmake --build build --parallel
       - run: ctest --test-dir build --output-on-failure
       - name: Verify generated generator table
-        if: matrix.coverage
+        if: matrix.coverage && matrix.backend == 'wide'
         run: |
           python3 tools/gen-generator-table.py > build/precomputed_generator.inc
           cmp src/precomputed_generator.inc build/precomputed_generator.inc
@@ -79,4 +86,5 @@ jobs:
         if: matrix.coverage
         run: |
           set -o pipefail
-          find build -path '*/src/*.gcno' -exec gcov -b -n {} + | tee -a "$GITHUB_STEP_SUMMARY"
+          find build/CMakeFiles/secp521r1.dir build/CMakeFiles/secp521r1_arithmetic.dir \
+            -path '*/src/*.gcno' -exec gcov -b -n {} + | tee -a "$GITHUB_STEP_SUMMARY"

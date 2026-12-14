@@ -31,6 +31,11 @@ ctest --test-dir build --output-on-failure
 The test suites use OpenSSL for differential checks and include all 1,521
 [pinned Wycheproof P-521 ECDH, DER ECDSA, and compact ECDSA cases](tests/vectors/README.md).
 
+CMake selects the wide field backend when the compiler provides an unsigned
+128-bit integer type. It otherwise uses the portable C99 backend. Set
+`-DSECP521R1_FIELD_BACKEND=portable` or `-DSECP521R1_FIELD_BACKEND=wide`
+to select a backend explicitly. CI exercises both.
+
 To also check whether the compiled arithmetic operations branch or address memory
 based on secret operands, install Valgrind with its development headers and add
 `-DSECP521R1_CTIME_TESTS=ON` to the CMake configuration command.
