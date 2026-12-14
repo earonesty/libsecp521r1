@@ -51,6 +51,17 @@ static uint32_t pubkey_store_point(secp521r1_pubkey *out, const point *p) {
     return finite;
 }
 
+static uint32_t pubkey_create_from_scalar(const secp521r1_context *context, secp521r1_pubkey *out,
+                                          const scalar *key) {
+    point result;
+    uint32_t finite;
+
+    context_mul_generator(&result, context, key);
+    finite = pubkey_store_point(out, &result);
+    secure_clear(&result, sizeof(result));
+    return finite;
+}
+
 int secp521r1_ec_seckey_verify(const uint8_t seckey[SECP521R1_SECKEY_BYTES]) {
     scalar key;
     uint32_t valid;
@@ -113,7 +124,6 @@ int secp521r1_ec_seckey_tweak_mul(uint8_t seckey[SECP521R1_SECKEY_BYTES],
 int secp521r1_ec_pubkey_create_with_context(const secp521r1_context *context, secp521r1_pubkey *out,
                                           const uint8_t seckey[SECP521R1_SECKEY_BYTES]) {
     scalar key;
-    point result;
     uint32_t valid;
 
     if (out == NULL) {
@@ -124,11 +134,9 @@ int secp521r1_ec_pubkey_create_with_context(const secp521r1_context *context, se
         return 0;
     }
     valid = secret_key_decode(&key, seckey);
-    context_mul_generator(&result, context, &key);
-    valid &= pubkey_store_point(out, &result);
+    valid &= pubkey_create_from_scalar(context, out, &key);
     mask_bytes(out->data, sizeof(out->data), valid);
     secure_clear(&key, sizeof(key));
-    secure_clear(&result, sizeof(result));
     return (int)valid;
 }
 
@@ -195,8 +203,15 @@ int secp521r1_ec_pubkey_negate(secp521r1_pubkey *key) {
     return 1;
 }
 
+static void point_add_tweak(point *p, const scalar *tweak) {
+    point adjustment;
+
+    point_mul_generator(&adjustment, tweak);
+    point_add(p, p, &adjustment);
+}
+
 static int pubkey_tweak(secp521r1_pubkey *key, const uint8_t *tweak, int multiply) {
-    point p, adjustment;
+    point p;
     scalar value;
 
     if (key == NULL) {
@@ -209,8 +224,7 @@ static int pubkey_tweak(secp521r1_pubkey *key, const uint8_t *tweak, int multipl
     if (multiply) {
         point_mul(&p, &p, &value);
     } else {
-        point_mul_generator(&adjustment, &value);
-        point_add(&p, &p, &adjustment);
+        point_add_tweak(&p, &value);
     }
     return (int)pubkey_store_point(key, &p);
 }
@@ -242,6 +256,215 @@ int secp521r1_ec_pubkey_combine(secp521r1_pubkey *out, const secp521r1_pubkey *c
         point_add(&sum, &sum, &term);
     }
     return (int)pubkey_store_point(out, &sum);
+}
+
+static int xonly_pubkey_load(point *p, const secp521r1_xonly_pubkey *key) {
+    secp521r1_pubkey full;
+
+    if (key == NULL) {
+        return 0;
+    }
+    memcpy(full.data, key->data, sizeof(full.data));
+    return pubkey_load(p, &full) && (p->y.limb[0] & 1u) == 0;
+}
+
+int secp521r1_xonly_pubkey_parse(secp521r1_xonly_pubkey *out, const uint8_t input[SECP521R1_XONLY_BYTES]) {
+    uint8_t compressed[POINT_COMPRESSED_BYTES] = {2};
+    secp521r1_pubkey full;
+    int valid;
+
+    if (out == NULL) {
+        return 0;
+    }
+    if (input == NULL) {
+        memset(out, 0, sizeof(*out));
+        return 0;
+    }
+    memcpy(compressed + 1, input, SECP521R1_XONLY_BYTES);
+    valid = secp521r1_ec_pubkey_parse(&full, compressed, sizeof(compressed));
+    memcpy(out->data, full.data, sizeof(out->data));
+    return valid;
+}
+
+int secp521r1_xonly_pubkey_serialize(uint8_t out[SECP521R1_XONLY_BYTES], const secp521r1_xonly_pubkey *key) {
+    point p;
+
+    if (out == NULL) {
+        return 0;
+    }
+    if (!xonly_pubkey_load(&p, key)) {
+        memset(out, 0, SECP521R1_XONLY_BYTES);
+        return 0;
+    }
+    fe_encode(out, &p.x);
+    return 1;
+}
+
+int secp521r1_xonly_pubkey_from_pubkey(secp521r1_xonly_pubkey *out, int *parity, const secp521r1_pubkey *key) {
+    point p;
+    uint32_t odd;
+    fe negated;
+
+    if (parity != NULL) {
+        *parity = 0;
+    }
+    if (out == NULL) {
+        return 0;
+    }
+    if (!pubkey_load(&p, key)) {
+        memset(out, 0, sizeof(*out));
+        return 0;
+    }
+    odd = p.y.limb[0] & 1u;
+    fe_negate(&negated, &p.y);
+    fe_select(&p.y, &p.y, &negated, odd);
+    fe_encode(out->data, &p.x);
+    fe_encode(out->data + FE_BYTES, &p.y);
+    if (parity != NULL) {
+        *parity = (int)odd;
+    }
+    return 1;
+}
+
+int secp521r1_xonly_pubkey_cmp(const secp521r1_xonly_pubkey *a, const secp521r1_xonly_pubkey *b) {
+    uint8_t a_x[SECP521R1_XONLY_BYTES], b_x[SECP521R1_XONLY_BYTES];
+    const int a_valid = secp521r1_xonly_pubkey_serialize(a_x, a);
+    const int b_valid = secp521r1_xonly_pubkey_serialize(b_x, b);
+
+    return a_valid == b_valid ? memcmp(a_x, b_x, sizeof(a_x)) : a_valid - b_valid;
+}
+
+int secp521r1_xonly_pubkey_tweak_add(secp521r1_pubkey *out, const secp521r1_xonly_pubkey *key,
+                                    const uint8_t tweak[SECP521R1_SECKEY_BYTES]) {
+    point p;
+    scalar adjustment;
+
+    if (out == NULL) {
+        return 0;
+    }
+    if (tweak == NULL || !xonly_pubkey_load(&p, key) || !scalar_decode(&adjustment, tweak)) {
+        memset(out, 0, sizeof(*out));
+        return 0;
+    }
+    point_add_tweak(&p, &adjustment);
+    return (int)pubkey_store_point(out, &p);
+}
+
+int secp521r1_xonly_pubkey_tweak_add_check(const uint8_t x[SECP521R1_XONLY_BYTES], int parity,
+                                          const secp521r1_xonly_pubkey *key,
+                                          const uint8_t tweak[SECP521R1_SECKEY_BYTES]) {
+    secp521r1_pubkey full;
+
+    return x != NULL && secp521r1_xonly_pubkey_tweak_add(&full, key, tweak)
+        && memcmp(full.data, x, SECP521R1_XONLY_BYTES) == 0
+        && (int)(full.data[sizeof(full.data) - 1] & 1u) == parity;
+}
+
+void secp521r1_keypair_clear(secp521r1_keypair *keypair) {
+    if (keypair != NULL) {
+        secure_clear(keypair, sizeof(*keypair));
+    }
+}
+
+static int keypair_store(const secp521r1_context *context, secp521r1_keypair *out,
+                          const scalar *key, uint32_t valid) {
+    secp521r1_pubkey pubkey;
+
+    valid &= pubkey_create_from_scalar(context, &pubkey, key);
+    scalar_encode(out->data, key);
+    memcpy(out->data + SECP521R1_SECKEY_BYTES, pubkey.data, sizeof(pubkey.data));
+    mask_bytes(out->data, sizeof(out->data), valid);
+    return (int)valid;
+}
+
+int secp521r1_keypair_create_with_context(const secp521r1_context *context, secp521r1_keypair *out,
+                                          const uint8_t seckey[SECP521R1_SECKEY_BYTES]) {
+    scalar key;
+    uint32_t valid;
+    int result;
+
+    if (out == NULL || seckey == NULL) {
+        secp521r1_keypair_clear(out);
+        return 0;
+    }
+    valid = secret_key_decode(&key, seckey);
+    result = keypair_store(context, out, &key, valid);
+    secure_clear(&key, sizeof(key));
+    return result;
+}
+
+int secp521r1_keypair_create(secp521r1_keypair *out, const uint8_t seckey[SECP521R1_SECKEY_BYTES]) {
+    return secp521r1_keypair_create_with_context(NULL, out, seckey);
+}
+
+int secp521r1_keypair_sec(uint8_t out[SECP521R1_SECKEY_BYTES], const secp521r1_keypair *keypair) {
+    uint32_t valid;
+
+    if (out == NULL) {
+        return 0;
+    }
+    if (keypair == NULL) {
+        secure_clear(out, SECP521R1_SECKEY_BYTES);
+        return 0;
+    }
+    valid = (uint32_t)secp521r1_ec_seckey_verify(keypair->data);
+    memmove(out, keypair->data, SECP521R1_SECKEY_BYTES);
+    mask_bytes(out, SECP521R1_SECKEY_BYTES, valid);
+    return (int)valid;
+}
+
+int secp521r1_keypair_pub(secp521r1_pubkey *out, const secp521r1_keypair *keypair) {
+    point p;
+
+    if (out == NULL) {
+        return 0;
+    }
+    if (keypair != NULL) {
+        memmove(out->data, keypair->data + SECP521R1_SECKEY_BYTES, sizeof(out->data));
+        if (pubkey_load(&p, out)) {
+            return 1;
+        }
+    }
+    memset(out, 0, sizeof(*out));
+    return 0;
+}
+
+int secp521r1_keypair_xonly_pub(secp521r1_xonly_pubkey *out, int *parity, const secp521r1_keypair *keypair) {
+    secp521r1_pubkey full;
+
+    if (keypair == NULL) {
+        return secp521r1_xonly_pubkey_from_pubkey(out, parity, NULL);
+    }
+    memcpy(full.data, keypair->data + SECP521R1_SECKEY_BYTES, sizeof(full.data));
+    return secp521r1_xonly_pubkey_from_pubkey(out, parity, &full);
+}
+
+int secp521r1_keypair_xonly_tweak_add_with_context(const secp521r1_context *context, secp521r1_keypair *keypair,
+                                                   const uint8_t tweak[SECP521R1_SECKEY_BYTES]) {
+    scalar key, negated, adjustment;
+    uint32_t valid, odd;
+    int result;
+
+    if (keypair == NULL || tweak == NULL) {
+        secp521r1_keypair_clear(keypair);
+        return 0;
+    }
+    valid = secret_key_decode(&key, keypair->data);
+    valid &= scalar_decode(&adjustment, tweak);
+    odd = keypair->data[sizeof(keypair->data) - 1] & 1u;
+    scalar_negate(&negated, &key);
+    scalar_select(&key, &key, &negated, odd);
+    scalar_add(&key, &key, &adjustment);
+    valid &= scalar_is_zero(&key) ^ 1u;
+    result = keypair_store(context, keypair, &key, valid);
+    secure_clear(&key, sizeof(key));
+    secure_clear(&negated, sizeof(negated));
+    secure_clear(&adjustment, sizeof(adjustment));
+    return result;
+}
+
+int secp521r1_keypair_xonly_tweak_add(secp521r1_keypair *keypair, const uint8_t tweak[SECP521R1_SECKEY_BYTES]) {
+    return secp521r1_keypair_xonly_tweak_add_with_context(NULL, keypair, tweak);
 }
 
 int secp521r1_ecdh_raw_with_context(const secp521r1_context *context, uint8_t out[SECP521R1_ECDH_BYTES],

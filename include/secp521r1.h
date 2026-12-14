@@ -13,6 +13,7 @@ enum {
     SECP521R1_SECKEY_BYTES = 66,
     SECP521R1_COMPRESSED_BYTES = 67,
     SECP521R1_UNCOMPRESSED_BYTES = 133,
+    SECP521R1_XONLY_BYTES = 66,
     SECP521R1_ECDH_BYTES = 66,
     SECP521R1_SHA512_BYTES = 64,
     SECP521R1_COMPACT_SIGNATURE_BYTES = 132,
@@ -30,6 +31,16 @@ typedef enum {
 typedef struct {
     uint8_t data[132];
 } secp521r1_pubkey;
+
+/* Copyable opaque values. Initialize them with the functions below. A
+ * keypair contains secret material. Clear each copy when finished with it. */
+typedef struct {
+    uint8_t data[2 * SECP521R1_XONLY_BYTES];
+} secp521r1_xonly_pubkey;
+
+typedef struct {
+    uint8_t data[SECP521R1_SECKEY_BYTES + 2 * SECP521R1_XONLY_BYTES];
+} secp521r1_keypair;
 
 /* Copyable opaque ECDSA signature. Serialize it for exchange or storage. */
 typedef struct {
@@ -89,6 +100,52 @@ SECP521R1_EXPORT int secp521r1_ec_pubkey_tweak_mul(secp521r1_pubkey *key,
                                                  const uint8_t tweak[SECP521R1_SECKEY_BYTES]);
 SECP521R1_EXPORT int secp521r1_ec_pubkey_combine(secp521r1_pubkey *out,
                                                const secp521r1_pubkey *const *keys, size_t count);
+
+/* An x-only encoding is the 66-byte, big-endian affine x coordinate of
+ * the point with even y. Parsing and serialization clear out on failure.
+ * Conversion optionally reports the original public key's y parity
+ * and clears both outputs on failure. */
+SECP521R1_EXPORT int secp521r1_xonly_pubkey_parse(secp521r1_xonly_pubkey *out,
+                                                 const uint8_t input[SECP521R1_XONLY_BYTES]);
+SECP521R1_EXPORT int secp521r1_xonly_pubkey_serialize(uint8_t out[SECP521R1_XONLY_BYTES],
+                                                     const secp521r1_xonly_pubkey *key);
+SECP521R1_EXPORT int secp521r1_xonly_pubkey_from_pubkey(secp521r1_xonly_pubkey *out, int *parity,
+                                                       const secp521r1_pubkey *key);
+/* Compare encodings lexicographically. Invalid and null keys sort before
+ * valid keys and compare equal to each other. */
+SECP521R1_EXPORT int secp521r1_xonly_pubkey_cmp(const secp521r1_xonly_pubkey *a,
+                                               const secp521r1_xonly_pubkey *b);
+/* Add tweak*G to the even-y point. A finite result may have odd y.
+ * Failure clears the output public key.
+ * The check compares the result's x coordinate and exact y parity. */
+SECP521R1_EXPORT int secp521r1_xonly_pubkey_tweak_add(secp521r1_pubkey *out,
+                                                     const secp521r1_xonly_pubkey *key,
+                                                     const uint8_t tweak[SECP521R1_SECKEY_BYTES]);
+SECP521R1_EXPORT int secp521r1_xonly_pubkey_tweak_add_check(const uint8_t x[SECP521R1_XONLY_BYTES], int parity,
+                                                           const secp521r1_xonly_pubkey *key,
+                                                           const uint8_t tweak[SECP521R1_SECKEY_BYTES]);
+
+/* Keypair creation and key extraction clear their outputs on failure.
+ * Clearing a null keypair is allowed. Extracted secret keys need clearing
+ * by their caller. */
+SECP521R1_EXPORT int secp521r1_keypair_create(secp521r1_keypair *out,
+                                             const uint8_t seckey[SECP521R1_SECKEY_BYTES]);
+SECP521R1_EXPORT int secp521r1_keypair_create_with_context(const secp521r1_context *context, secp521r1_keypair *out,
+                                                          const uint8_t seckey[SECP521R1_SECKEY_BYTES]);
+SECP521R1_EXPORT int secp521r1_keypair_sec(uint8_t out[SECP521R1_SECKEY_BYTES], const secp521r1_keypair *keypair);
+SECP521R1_EXPORT int secp521r1_keypair_pub(secp521r1_pubkey *out, const secp521r1_keypair *keypair);
+SECP521R1_EXPORT int secp521r1_keypair_xonly_pub(secp521r1_xonly_pubkey *out, int *parity,
+                                                const secp521r1_keypair *keypair);
+SECP521R1_EXPORT void secp521r1_keypair_clear(secp521r1_keypair *keypair);
+/* Select the secret scalar for the even-y point, add the tweak, and
+ * recompute the full public key. The updated pair agrees with the public
+ * x-only tweak, including parity. The tweak can be secret. Failure clears
+ * the pair. */
+SECP521R1_EXPORT int secp521r1_keypair_xonly_tweak_add(secp521r1_keypair *keypair,
+                                                     const uint8_t tweak[SECP521R1_SECKEY_BYTES]);
+SECP521R1_EXPORT int secp521r1_keypair_xonly_tweak_add_with_context(const secp521r1_context *context,
+                                                                  secp521r1_keypair *keypair,
+                                                                  const uint8_t tweak[SECP521R1_SECKEY_BYTES]);
 
 /* SEC 1 ECDH primitive. The output is the fixed-width affine x coordinate.
  * Pass it to the authenticated protocol's KDF. On failure the output is

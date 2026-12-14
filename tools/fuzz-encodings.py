@@ -18,7 +18,10 @@ def seeds():
             fields = line.split()
             encoded = fields[2] if fixture == "ecdh" else fields[-1]
             if encoded != "-":
-                yield bytes.fromhex(encoded)
+                record = bytes.fromhex(encoded)
+                yield record
+                if fixture == "ecdh" and len(record) >= 67 and record[0] in (2, 3, 4):
+                    yield record[1:67]
 
 
 def main():

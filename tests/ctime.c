@@ -95,6 +95,7 @@ static int check_api(uint8_t key_byte) {
     uint8_t secret[SECP521R1_ECDH_BYTES];
     uint8_t digest[SECP521R1_SHA512_BYTES] = {3};
     secp521r1_pubkey peer, generated;
+    secp521r1_keypair keypair;
     secp521r1_ecdsa_signature signature;
     int recovery_id;
 
@@ -111,6 +112,10 @@ static int check_api(uint8_t key_byte) {
     (void)secp521r1_ecdh_raw(secret, &peer, key);
     (void)secp521r1_ecdsa_sign_sha512(&signature, digest, key);
     (void)secp521r1_ecdsa_sign_recoverable_sha512(&signature, &recovery_id, digest, key);
+    (void)secp521r1_keypair_create(&keypair, key);
+    (void)secp521r1_keypair_xonly_tweak_add(&keypair, tweak);
+    (void)secp521r1_keypair_sec(secret, &keypair);
+    secp521r1_keypair_clear(&keypair);
     (void)secp521r1_ec_seckey_negate(key);
     (void)secp521r1_ec_seckey_tweak_add(key, tweak);
     (void)secp521r1_ec_seckey_tweak_mul(key, tweak);
@@ -124,6 +129,7 @@ static int check_context(void) {
     uint8_t test_key[SECP521R1_SECKEY_BYTES] = {0};
     uint8_t secret[SECP521R1_ECDH_BYTES], digest[SECP521R1_SHA512_BYTES] = {3};
     secp521r1_pubkey peer, generated;
+    secp521r1_keypair keypair;
     secp521r1_ecdsa_signature signature;
     int recovery_id, ok;
     void *storage = malloc(size);
@@ -133,12 +139,16 @@ static int check_context(void) {
     test_key[sizeof(test_key) - 1] = 7;
     ok = context != NULL && secp521r1_ec_pubkey_create(&peer, test_key) &&
         mark_secret(seed, sizeof(seed)) && mark_secret(key, sizeof(key)) &&
+        mark_secret(test_key, sizeof(test_key)) &&
         secp521r1_context_randomize(context, seed);
     if (ok) {
         (void)secp521r1_ec_pubkey_create_with_context(context, &generated, key);
         (void)secp521r1_ecdh_raw_with_context(context, secret, &peer, key);
         (void)secp521r1_ecdsa_sign_sha512_with_context(context, &signature, digest, key);
         (void)secp521r1_ecdsa_sign_recoverable_sha512_with_context(context, &signature, &recovery_id, digest, key);
+        (void)secp521r1_keypair_create_with_context(context, &keypair, key);
+        (void)secp521r1_keypair_xonly_tweak_add_with_context(context, &keypair, test_key);
+        secp521r1_keypair_clear(&keypair);
     }
     secp521r1_context_preallocated_destroy(context);
     free(storage);

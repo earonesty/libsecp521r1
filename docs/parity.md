@@ -21,10 +21,8 @@ verified increment to GitHub and check the hosted CI result.
 ## Applicability of upstream modules
 
 The core, preallocated contexts, ECDH, and ECDSA recovery have P-521
-counterparts. The upstream extrakeys module's even-Y representative,
-key pairs, and additive tweaks also have curve-independent definitions.
-Their P-521 equivalents require a 66-byte field encoding and are tracked
-under core and optional modules above.
+counterparts. P-521 also implements the extrakeys module's even-Y
+representative, keypairs, and additive tweaks with a 66-byte field encoding.
 
 | Upstream module | Curve or protocol dependency | P-521 work |
 | --- | --- | --- |
@@ -295,7 +293,30 @@ and DER and compact ECDSA signatures. It also checks conversion between
 formats and that normalizing an already normalized signature is idempotent.
 The Clang sanitizer jobs each run 12,000 inputs with a fixed seed, one
 job per field backend. AddressSanitizer and UndefinedBehaviorSanitizer
-instrument the library and the harness.
+instrument the library and the harness. The corpus also includes the
+x coordinates of SEC 1 points to exercise x-only parsing and conversion.
+
+## X-only public keys and keypairs
+
+The 66-byte P-521 x-only encoding is the x coordinate of the SEC 1
+compressed point with prefix `0x02`. Parsing applies the same field and
+curve checks as compressed SEC 1 input. Conversion maps either parity to the
+even-y representative and returns the original parity separately. Adding
+`t*G` to the representative returns a full point. The corresponding
+check compares both its serialized x coordinate and its y parity.
+
+Keypair tweaking selects `d` or `n-d` using the original public point's
+parity, adds the tweak modulo `n`, and derives the updated full point
+from the new scalar. This agrees with public x-only tweaking. The
+secret path uses scalar selection and supports the same caller-seeded
+generator blinding as ordinary public-key creation. Memcheck taints the
+secret, tweak, and context seed. Differential tests compare against OpenSSL
+for both input parities, zero and boundary tweaks, key extraction, and
+failure at infinity.
+
+The format is specific to P-521. Applications should identify the curve
+when exchanging it. Apply protocol-specific transcript and domain separation
+rules when using additive tweaks as part of a commitment.
 
 ## Exhaustive group-law tests
 

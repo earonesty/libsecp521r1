@@ -14,6 +14,12 @@ recovery identifier. See the [public header](include/secp521r1.h) for input
 lengths and failure behavior. Release verification is pending and the
 development API may change.
 
+The API also supports 66-byte x-only public keys and keypairs. An x-only
+key represents the point with even y. Converting a full public key reports
+its original parity, and an additive tweak returns a full public key so
+the result's parity is available. Keypairs hold a private scalar and its
+public key. Clear each copy with `secp521r1_keypair_clear` after use.
+
 For blinding during secret operations, create a preallocated context, seed it
 with 32 fresh bytes from a cryptographic RNG, and use the context-aware
 entry points. Context randomization preserves public keys, shared secrets,

@@ -11,11 +11,18 @@ static void require(int result) {
 
 static void fuzz_public_key(const uint8_t *data, size_t size) {
     secp521r1_pubkey key, reparsed;
+    secp521r1_xonly_pubkey from_full, from_x;
     uint8_t compressed[SECP521R1_COMPRESSED_BYTES];
     uint8_t uncompressed[SECP521R1_UNCOMPRESSED_BYTES];
     uint8_t copy[sizeof(uncompressed)];
     size_t compressed_size = sizeof(compressed), uncompressed_size = sizeof(uncompressed);
     size_t copy_size = sizeof(copy);
+    int parity;
+
+    if (size == SECP521R1_XONLY_BYTES && secp521r1_xonly_pubkey_parse(&from_x, data)) {
+        require(secp521r1_xonly_pubkey_serialize(copy, &from_x));
+        require(memcmp(data, copy, size) == 0);
+    }
 
     if (!secp521r1_ec_pubkey_parse(&key, data, size)) {
         return;
@@ -24,6 +31,10 @@ static void fuzz_public_key(const uint8_t *data, size_t size) {
     require(uncompressed_size == sizeof(uncompressed));
     require(secp521r1_ec_pubkey_serialize(compressed, &compressed_size, &key, SECP521R1_EC_COMPRESSED));
     require(compressed_size == sizeof(compressed));
+    require(secp521r1_xonly_pubkey_from_pubkey(&from_full, &parity, &key));
+    require(parity == (compressed[0] & 1));
+    require(secp521r1_xonly_pubkey_parse(&from_x, compressed + 1));
+    require(secp521r1_xonly_pubkey_cmp(&from_full, &from_x) == 0);
     require((size == compressed_size && memcmp(data, compressed, size) == 0) ||
             (size == uncompressed_size && memcmp(data, uncompressed, size) == 0));
     require(secp521r1_ec_pubkey_parse(&reparsed, compressed, compressed_size));
