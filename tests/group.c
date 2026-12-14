@@ -143,14 +143,19 @@ static void check_basic(const EC_GROUP *group, EC_POINT *expected, BN_CTX *ctx) 
 
 static void check_mul(const EC_GROUP *group, const EC_POINT *base, const BIGNUM *k,
                        EC_POINT *expected, BN_CTX *ctx) {
-    point p;
+    const fe scale = {{101}};
+    point p, blinded;
     scalar value;
-    uint8_t bytes[SCALAR_BYTES];
+    uint8_t bytes[SCALAR_BYTES], blind[SCALAR_BLIND_BYTES];
 
     check_parse(&p, group, base, ctx);
     CHECK(BN_bn2binpad(k, bytes, sizeof(bytes)) == SCALAR_BYTES);
     CHECK(scalar_decode(&value, bytes));
     CHECK(EC_POINT_mul(group, expected, NULL, base, k, ctx));
+    memset(blind, 0xff, sizeof(blind));
+    blinded = p;
+    point_mul_blinded(&blinded, &blinded, &value, &scale, blind);
+    compare(&blinded, group, expected, ctx);
     point_mul(&p, &p, &value);
     compare(&p, group, expected, ctx);
 }

@@ -142,12 +142,25 @@ pairs, infinity, equal points, and inverse pairs. The test suite compares
 these cases and randomly generated points with OpenSSL, including equivalent
 projective representations and in-place operations.
 
-Variable-base multiplication consumes 521 scalar bits in a fixed sequence of
-four-bit windows after the leading bit. Each lookup scans the full table.
-Memcheck covers the arithmetic and affine conversion with secret scalar
-and coordinate inputs. This is the baseline for fixed-base precomputation
-and faster public verification. Explicit clearing covers the multiplication
-table, accumulator, selected point, and serialized scalar.
+Secret variable-base multiplication uses five-bit signed windows and scans
+all 16 odd multiples for each lookup. The pinned libsecp256k1 also uses
+signed digits for secret multiplication, with further acceleration from
+its curve endomorphism. P-521 rounds 521 scalar bits or 649 blinded bits to
+a whole number `B` of window bits, then takes the windows of
+`floor(k/2) + 2^(B-1)`. Reading each window `d` as `2d-31` reconstructs
+`2*floor(k/2)+1`. A masked final correction subtracts one copy of the
+base point when `k` is even. This identity holds over the integers, so
+it also works with the extended, unreduced blinded scalar.
+
+Memcheck covers table selection, point arithmetic and affine conversion
+with secret scalar and coordinate inputs. OpenSSL differential tests cover
+unblinded and maximally blinded scalar inputs, including in-place output.
+Two alternating runs per build on the Ryzen 9 8945HS measured portable
+ECDH medians of 1,708–1,806 µs before and 1,608–1,616 µs after the change.
+Wide medians were 1,196–1,287 µs before and 1,166–1,189 µs after.
+The baseline is `afe7f96d6a924719429d9a9a46be794f8e10b1f8`. Both builds
+used GCC 13.3.0 Release and five 350-operation samples of the same
+`bench_api` ECDH workload with fixed CPU affinity.
 
 Finite point encoding follows [SEC 1 v2.0][sec1], sections 2.3.3 and 2.3.4.
 The profile accepts 67-byte compressed and 133-byte uncompressed encodings.

@@ -12,13 +12,16 @@ static inline uint32_t limbs_mask(uint32_t flag) {
     return mask;
 }
 
-static inline void limbs_select(uint32_t *out, const uint32_t *a, const uint32_t *b, uint32_t flag) {
-    const uint32_t mask = limbs_mask(flag);
+static inline void limbs_select_masked(uint32_t *out, const uint32_t *a, const uint32_t *b, uint32_t mask) {
     unsigned i;
 
     for (i = 0; i < LIMB_COUNT; ++i) {
         out[i] = (a[i] & ~mask) | (b[i] & mask);
     }
+}
+
+static inline void limbs_select(uint32_t *out, const uint32_t *a, const uint32_t *b, uint32_t flag) {
+    limbs_select_masked(out, a, b, limbs_mask(flag));
 }
 
 static inline uint32_t limbs_equal(const uint32_t *a, const uint32_t *b) {

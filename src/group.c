@@ -152,47 +152,81 @@ static uint32_t point_digit_equal(uint32_t a, uint32_t b) {
     return (uint32_t)(((uint64_t)(a ^ b) - 1u) >> 63);
 }
 
-static void point_select_table(point *out, const point table[16], uint32_t digit) {
+static void point_select(point *out, const point *a, const point *b, uint32_t choose_b) {
+    const uint32_t mask = limbs_mask(choose_b);
+
+    limbs_select_masked(out->x.limb, a->x.limb, b->x.limb, mask);
+    limbs_select_masked(out->y.limb, a->y.limb, b->y.limb, mask);
+    limbs_select_masked(out->z.limb, a->z.limb, b->z.limb, mask);
+}
+
+enum { SECRET_POINT_WIDTH = 5, SECRET_POINT_ENTRIES = 1 << (SECRET_POINT_WIDTH - 1) };
+
+static void point_select_table(point *out, const point table[SECRET_POINT_ENTRIES], uint32_t digit) {
     unsigned i;
 
     *out = table[0];
-    for (i = 1; i < 16; ++i) {
+    for (i = 1; i < SECRET_POINT_ENTRIES; ++i) {
         const uint32_t same = point_digit_equal(digit, i);
-        fe_select(&out->x, &out->x, &table[i].x, same);
-        fe_select(&out->y, &out->y, &table[i].y, same);
-        fe_select(&out->z, &out->z, &table[i].z, same);
+        point_select(out, out, &table[i], same);
     }
 }
 
-static void point_mul_window(point *out, point *selected, const point table[16], uint32_t digit) {
-    unsigned i;
+static uint32_t secret_point_window(const uint8_t *encoded, unsigned length, unsigned bit) {
+    const unsigned byte = length - 1 - bit / 8;
+    const unsigned shift = bit % 8;
+    uint32_t word = encoded[byte];
 
-    for (i = 0; i < 4; ++i) {
-        point_double(out, out);
+    if (shift + SECRET_POINT_WIDTH > 8) {
+        word |= (uint32_t)encoded[byte - 1] << 8;
     }
-    point_select_table(selected, table, digit);
-    point_add(out, out, selected);
+    return (word >> shift) & ((1u << SECRET_POINT_WIDTH) - 1u);
 }
 
 static void point_mul_encoded(point *out, const point *p, const uint8_t *encoded, unsigned length) {
-    point table[16], acc, selected;
-    unsigned i;
+    /* Both scalar encodings use one bit of the first byte. */
+    const unsigned bits = 8u * length - 7u;
+    const unsigned windows = (bits + SECRET_POINT_WIDTH - 1) / SECRET_POINT_WIDTH;
+    point table[SECRET_POINT_ENTRIES], acc = point_infinity, selected, twice, correction;
+    fe negative_y;
+    unsigned i, row;
 
-    table[0] = point_infinity;
-    table[1] = *p;
-    for (i = 2; i < 16; ++i) {
-        point_add(&table[i], &table[i - 1], p);
+    table[0] = *p;
+    point_double(&twice, p);
+    for (i = 1; i < SECRET_POINT_ENTRIES; ++i) {
+        point_add(&table[i], &table[i - 1], &twice);
     }
-    /* The first byte of either encoding contains at most one scalar
-     * bit. Process the remaining bytes in full four-bit windows. */
-    point_select_table(&acc, table, encoded[0]);
-    for (i = 1; i < length; ++i) {
-        point_mul_window(&acc, &selected, table, encoded[i] >> 4);
-        point_mul_window(&acc, &selected, table, encoded[i] & 15u);
+    /* For B bits rounded to whole windows, split floor(k/2)+2^(B-1)
+     * into digits d. The signed digits 2d-31 reconstruct k if it is
+     * odd and k+1 otherwise. Insert the high bit and subtract P for
+     * even k in fixed time. No reduction modulo the order is needed. */
+    for (row = windows; row != 0; --row) {
+        const uint32_t first = (uint32_t)(row == windows);
+        const uint32_t digit = secret_point_window(encoded, length, (row - 1) * SECRET_POINT_WIDTH + 1)
+            | (first << (SECRET_POINT_WIDTH - 1));
+        const uint32_t negate = (digit >> (SECRET_POINT_WIDTH - 1)) ^ 1u;
+        const uint32_t index = (digit ^ (0u - negate)) & (SECRET_POINT_ENTRIES - 1u);
+
+        point_select_table(&selected, table, index);
+        fe_negate(&negative_y, &selected.y);
+        fe_select(&selected.y, &selected.y, &negative_y, negate);
+        if (row == windows) {
+            acc = selected;
+        } else {
+            for (i = 0; i < SECRET_POINT_WIDTH; ++i) {
+                point_double(&acc, &acc);
+            }
+            point_add(&acc, &acc, &selected);
+        }
     }
-    *out = acc;
+    point_negate(&correction, p);
+    point_select(&correction, &correction, &point_infinity, encoded[length - 1] & 1u);
+    point_add(out, &acc, &correction);
     secure_clear(&acc, sizeof(acc));
     secure_clear(&selected, sizeof(selected));
+    secure_clear(&twice, sizeof(twice));
+    secure_clear(&negative_y, sizeof(negative_y));
+    secure_clear(&correction, sizeof(correction));
     secure_clear(table, sizeof(table));
 }
 
