@@ -24,8 +24,9 @@ public key. Clear each copy with `secp521r1_keypair_clear` after use.
 
 For blinding during secret operations, create a preallocated context, seed it
 with 32 fresh bytes from a cryptographic RNG, and use the context-aware
-entry points. Context randomization preserves public keys, shared secrets,
-and deterministic signatures. [Context and blinding details](docs/parity.md#context-blinding)
+entry points. A preallocated context can be cloned into separate storage
+and reseeded independently. Context randomization preserves public keys,
+shared secrets, and deterministic signatures. [Context and blinding details](docs/parity.md#context-blinding)
 
 Build and run the tests with CMake 3.22 or newer, a C99 compiler, and OpenSSL 3
 development headers. OpenSSL is used by the test executable.

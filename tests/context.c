@@ -60,16 +60,20 @@ int main(void) {
     const size_t size = secp521r1_context_preallocated_size();
     const size_t alignment = secp521r1_context_preallocated_alignment();
     uint8_t *memory = malloc(size + alignment), *previous = malloc(size), *zero = calloc(1, size);
+    uint8_t *copy = malloc(size + alignment);
     uint8_t seed[SECP521R1_CONTEXT_SEED_BYTES] = {0};
-    secp521r1_context *context;
+    secp521r1_context *context, *cloned;
 
-    CHECK(memory != NULL && previous != NULL && zero != NULL);
+    CHECK(memory != NULL && previous != NULL && zero != NULL && copy != NULL);
     CHECK(alignment > 0 && (uintptr_t)memory % alignment == 0);
     memset(memory, 0xaa, size + alignment);
     CHECK(secp521r1_context_preallocated_create(NULL, size) == NULL);
     CHECK(secp521r1_context_preallocated_create(memory, size - 1) == NULL);
     CHECK(alignment == 1 || secp521r1_context_preallocated_create(memory + 1, size) == NULL);
     CHECK(memory[0] == 0xaa);
+    context = secp521r1_context_preallocated_create(memory + alignment, size);
+    CHECK(context != NULL && secp521r1_context_preallocated_clone(context, memory, size) == NULL);
+    memset(memory, 0xaa, size + alignment);
     context = secp521r1_context_preallocated_create(memory, size);
     CHECK(context != NULL && memory[size] == 0xaa);
 
@@ -79,6 +83,19 @@ int main(void) {
     CHECK(secp521r1_context_randomize(context, seed));
     check_operations(context);
     memcpy(previous, memory, size);
+    memset(copy, 0xaa, size + alignment);
+    CHECK(secp521r1_context_preallocated_clone(NULL, copy, size) == NULL);
+    CHECK(secp521r1_context_preallocated_clone(context, NULL, size) == NULL);
+    CHECK(secp521r1_context_preallocated_clone(context, copy, size - 1) == NULL);
+    CHECK(alignment == 1 || secp521r1_context_preallocated_clone(context, copy + 1, size) == NULL);
+    CHECK(copy[0] == 0xaa && copy[size] == 0xaa);
+    CHECK(secp521r1_context_preallocated_clone(context, memory, size) == NULL);
+    CHECK(secp521r1_context_preallocated_clone(context, memory + alignment, size) == NULL);
+    CHECK(memcmp(previous, memory, size) == 0 && memory[size] == 0xaa);
+    cloned = secp521r1_context_preallocated_clone(context, copy, size);
+    CHECK(cloned != NULL && memcmp(previous, copy, size) == 0 && copy[size] == 0xaa);
+    check_operations(cloned);
+
     seed[0] = 2;
     CHECK(secp521r1_context_randomize(context, seed));
     CHECK(memcmp(previous, memory, size) != 0);
@@ -90,6 +107,14 @@ int main(void) {
     secp521r1_context_preallocated_destroy(context);
     secp521r1_context_preallocated_destroy(NULL);
     CHECK(memcmp(memory, zero, size) == 0 && memory[size] == 0xaa);
+    CHECK(memcmp(previous, copy, size) == 0);
+    check_operations(cloned);
+    CHECK(secp521r1_context_randomize(cloned, seed));
+    CHECK(memcmp(previous, copy, size) != 0);
+    check_operations(cloned);
+    secp521r1_context_preallocated_destroy(cloned);
+    CHECK(memcmp(copy, zero, size) == 0 && copy[size] == 0xaa);
+    free(copy);
     free(zero);
     free(previous);
     free(memory);

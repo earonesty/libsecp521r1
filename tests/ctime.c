@@ -171,7 +171,9 @@ static int check_context(void) {
     secp521r1_ecdsa_signature signature;
     int recovery_id, ok;
     void *storage = malloc(size);
+    void *copy = malloc(size);
     secp521r1_context *context = secp521r1_context_preallocated_create(storage, size);
+    secp521r1_context *cloned = NULL;
 
     key[sizeof(key) - 1] = 3;
     test_key[sizeof(test_key) - 1] = 7;
@@ -180,18 +182,24 @@ static int check_context(void) {
         mark_secret(test_key, sizeof(test_key)) &&
         secp521r1_context_randomize(context, seed);
     if (ok) {
-        (void)secp521r1_ec_pubkey_create_with_context(context, &generated, key);
-        (void)secp521r1_ecdh_raw_with_context(context, secret, &peer, key);
-        (void)secp521r1_ecdh_derive_with_context(context, secret, sizeof(secret), &peer, key,
-                                                 test_ecdh_fold, NULL);
-        (void)secp521r1_ecdsa_sign_sha512_with_context(context, &signature, digest, key);
-        (void)secp521r1_ecdsa_sign_recoverable_sha512_with_context(context, &signature, &recovery_id, digest, key);
-        (void)secp521r1_keypair_create_with_context(context, &keypair, key);
-        (void)secp521r1_keypair_xonly_tweak_add_with_context(context, &keypair, test_key);
-        secp521r1_keypair_clear(&keypair);
+        cloned = secp521r1_context_preallocated_clone(context, copy, size);
+        ok = cloned != NULL;
     }
     secp521r1_context_preallocated_destroy(context);
     free(storage);
+    if (ok) {
+        (void)secp521r1_ec_pubkey_create_with_context(cloned, &generated, key);
+        (void)secp521r1_ecdh_raw_with_context(cloned, secret, &peer, key);
+        (void)secp521r1_ecdh_derive_with_context(cloned, secret, sizeof(secret), &peer, key,
+                                                 test_ecdh_fold, NULL);
+        (void)secp521r1_ecdsa_sign_sha512_with_context(cloned, &signature, digest, key);
+        (void)secp521r1_ecdsa_sign_recoverable_sha512_with_context(cloned, &signature, &recovery_id, digest, key);
+        (void)secp521r1_keypair_create_with_context(cloned, &keypair, key);
+        (void)secp521r1_keypair_xonly_tweak_add_with_context(cloned, &keypair, test_key);
+        secp521r1_keypair_clear(&keypair);
+    }
+    secp521r1_context_preallocated_destroy(cloned);
+    free(copy);
     return ok;
 }
 

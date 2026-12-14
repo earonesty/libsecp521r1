@@ -57,6 +57,14 @@ typedef struct secp521r1_context secp521r1_context;
 SECP521R1_EXPORT size_t secp521r1_context_preallocated_size(void);
 SECP521R1_EXPORT size_t secp521r1_context_preallocated_alignment(void);
 SECP521R1_EXPORT secp521r1_context *secp521r1_context_preallocated_create(void *memory, size_t length);
+/* Copy a live context and its blinding state into separate untyped
+ * storage. The destination uses the same size and alignment as create.
+ * A null source, invalid storage or overlap returns null without writing
+ * to the destination. Keep the source read-only during the copy and
+ * destroy each context separately. Randomize copies with independent
+ * seeds when they need independent blinding. */
+SECP521R1_EXPORT secp521r1_context *secp521r1_context_preallocated_clone(
+    const secp521r1_context *source, void *memory, size_t length);
 SECP521R1_EXPORT void secp521r1_context_preallocated_destroy(secp521r1_context *context);
 
 /* Seed with 32 unpredictable bytes from the caller's cryptographic RNG

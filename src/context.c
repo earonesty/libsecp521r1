@@ -17,15 +17,31 @@ size_t secp521r1_context_preallocated_alignment(void) {
     return offsetof(context_alignment, context);
 }
 
-secp521r1_context *secp521r1_context_preallocated_create(void *memory, size_t length) {
-    secp521r1_context *context = memory;
+static int context_storage_valid(const void *memory, size_t length) {
+    return memory != NULL && length >= sizeof(secp521r1_context) &&
+        (uintptr_t)memory % secp521r1_context_preallocated_alignment() == 0;
+}
 
-    if (memory == NULL || length < sizeof(*context) ||
-        (uintptr_t)memory % secp521r1_context_preallocated_alignment() != 0) {
+secp521r1_context *secp521r1_context_preallocated_create(void *memory, size_t length) {
+    if (!context_storage_valid(memory, length)) {
         return NULL;
     }
-    memset(context, 0, sizeof(*context));
-    return context;
+    memset(memory, 0, sizeof(secp521r1_context));
+    return memory;
+}
+
+secp521r1_context *secp521r1_context_preallocated_clone(const secp521r1_context *source,
+                                                        void *memory, size_t length) {
+    const uintptr_t from = (uintptr_t)source, to = (uintptr_t)memory;
+
+    if (source == NULL || !context_storage_valid(memory, length)) {
+        return NULL;
+    }
+    /* Subtract in address order so the overlap check cannot wrap. */
+    if ((from <= to ? to - from : from - to) < sizeof(*source)) {
+        return NULL;
+    }
+    return memcpy(memory, source, sizeof(*source));
 }
 
 void secp521r1_context_preallocated_destroy(secp521r1_context *context) {

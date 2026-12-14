@@ -921,8 +921,8 @@ python3 tools/check-coverage.py build-coverage
 
 Use a fresh build directory for each run when comparing coverage, since
 GCC accumulates counters across test runs. On GCC 13.3.0 the wide build
-exercised 1,811 instrumented lines and 599 branch outcomes, and the
-portable build exercised 1,859 lines and 559 branch outcomes.
+exercised 1,819 instrumented lines and 609 branch outcomes, and the
+portable build exercised 1,867 lines and 569 branch outcomes.
 
 ## Context blinding
 
@@ -937,6 +937,14 @@ as appropriate for the application's threat model. Destruction clears the
 context. Passing a null seed resets it to the unrandomized state. Context
 mutation requires exclusive access. Multiple operations can read a
 randomized context concurrently.
+
+Like [libsecp256k1][upstream-preallocated-clone], the preallocated clone
+copies the context into caller-owned storage. The P-521 API uses the same
+capacity and alignment for creation and cloning, and rejects overlapping
+storage. The copy initially holds the same masks as its source. It can be
+used after the source is destroyed and reseeded independently. Tests
+exercise context destruction and key operations on both copies, and
+Memcheck exercises cloning with a tainted seed.
 
 HMAC-SHA-512 derives independently labeled scalar and projective masks
 and a 128-bit ECDH multiplier. Like the upstream generator path, fixed-base
@@ -1047,6 +1055,7 @@ the nonce callback (GCC 13.3.0, CPU 2, seed 3153, 20,000 samples each).
 [upstream-odd-table]: https://github.com/bitcoin-core/secp256k1/blob/6e2c8bc4ecdc6e71dbe7a368f360d8d453ce435d/src/ecmult_impl.h#L73-L110
 [openssl-35]: https://github.com/openssl/openssl/releases/tag/openssl-3.5.10
 [upstream-nonce]: https://github.com/bitcoin-core/secp256k1/blob/6e2c8bc4ecdc6e71dbe7a368f360d8d453ce435d/include/secp256k1.h#L682-L712
+[upstream-preallocated-clone]: https://github.com/bitcoin-core/secp256k1/blob/6e2c8bc4ecdc6e71dbe7a368f360d8d453ce435d/include/secp256k1_preallocated.h#L70-L103
 [modinv64]: https://github.com/bitcoin-core/secp256k1/blob/6e2c8bc4ecdc6e71dbe7a368f360d8d453ce435d/src/modinv64_impl.h
 [modinv32]: https://github.com/bitcoin-core/secp256k1/blob/6e2c8bc4ecdc6e71dbe7a368f360d8d453ce435d/src/modinv32_impl.h
 [safegcd]: https://troll.iis.sinica.edu.tw/by-publ/recent/safegcd.pdf#page=27
