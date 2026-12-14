@@ -83,22 +83,44 @@ jobs:
         env:
           CTIME: ${{ matrix.ctime || 'OFF' }}
         run: |
+          required=(libssl-dev pkg-config)
+          if [ "$CTIME" = ON ]; then
+            required+=(valgrind)
+          fi
           packages=()
-          for package in libssl-dev pkg-config; do
+          for package in "${required[@]}"; do
             if [ "$(dpkg-query -W -f='${db:Status-Status}' "$package" 2>/dev/null)" != installed ]; then
               packages+=("$package")
             fi
           done
-          if [ "$CTIME" = ON ]; then
-            packages+=(valgrind)
-          fi
           if [ "${#packages[@]}" -eq 0 ]; then
             exit 0
           fi
-          apt_options=(-o Dir::Etc::sourcelist=/etc/apt/sources.list.d/ubuntu.sources
-                       -o Dir::Etc::sourceparts=- -o Acquire::Retries=3)
-          sudo apt-get "${apt_options[@]}" update -q
-          sudo apt-get "${apt_options[@]}" install -y --no-install-recommends "${packages[@]}"
+          sources=/etc/apt/sources.list.d/ubuntu.sources
+          apt_options=(-o Dir::Etc::sourceparts=- -o Acquire::Languages=none -o Acquire::Retries=2)
+          fetch_packages() {
+            local source_option="Dir::Etc::sourcelist=$1"
+            sudo timeout --kill-after=10s 120s apt-get "${apt_options[@]}" -o "$source_option" update -q --error-on=any &&
+              sudo timeout --kill-after=10s 120s apt-get "${apt_options[@]}" -o "$source_option" \
+                install -y --no-install-recommends --download-only "${packages[@]}"
+          }
+          if ! fetch_packages "$sources"; then
+            echo "::warning::Runner mirror failed or exceeded the download budget. Trying the Ubuntu archive."
+            case "$(dpkg --print-architecture)" in
+              amd64) archive=https://archive.ubuntu.com/ubuntu ;;
+              arm64) archive=https://ports.ubuntu.com/ubuntu-ports ;;
+              *) exit 1 ;;
+            esac
+            fallback=$(mktemp --suffix=.sources)
+            trap 'rm -f "$fallback"' EXIT
+            sed "s|^URIs:.*|URIs: $archive|" "$sources" > "$fallback"
+            chmod 644 "$fallback"
+            sources=$fallback
+            fetch_packages "$sources"
+          fi
+          # Only the network steps above have a time limit. Let dpkg finish writes.
+          sudo apt-get "${apt_options[@]}" -o "Dir::Etc::sourcelist=$sources" \
+            install -y --no-install-recommends --no-download "${packages[@]}"
       - name: Select OpenSSL 3 on macOS
         if: runner.os == 'macOS'
         run: echo "OPENSSL_ROOT_DIR=$(brew --prefix openssl@3)" >> "$GITHUB_ENV"

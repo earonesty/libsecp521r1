@@ -969,6 +969,12 @@ Windows x64. Linux ARM64 runs GCC and Memcheck with both field backends.
 Apple Clang tests the wide backend in a shared build. MSVC tests static
 and shared builds with automatic selection of the portable backend.
 
+Linux setup uses the runner's Ubuntu mirror first. If an index refresh
+or package download fails or takes more than two minutes, it retries
+through the Ubuntu archive for that runner's architecture with the
+same suites and signing key. Installation starts after the download
+completes so the network deadline cannot interrupt dpkg.
+
 The pinned libsecp256k1 [example suite][upstream-examples] includes ECDH and
 ECDSA. P-521's corresponding examples exercise compressed key exchange,
 raw ECDH against a known answer, and DER ECDSA with a changed-digest
