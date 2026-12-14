@@ -54,6 +54,11 @@ jobs:
           -DSECP521R1_BENCHMARKS=ON
       - run: cmake --build build --parallel
       - run: ctest --test-dir build --output-on-failure
+      - name: Verify generated generator table
+        if: matrix.coverage
+        run: |
+          python3 tools/gen-generator-table.py > build/precomputed_generator.inc
+          cmp src/precomputed_generator.inc build/precomputed_generator.inc
       - name: Check shared-library exports
         if: matrix.shared == 'ON'
         run: |

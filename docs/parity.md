@@ -214,6 +214,34 @@ Joint multiplication reduced median verification time by 40% on this host.
 The OpenSSL results establish the remaining same-curve performance gap.
 The pinned libsecp256k1 timings above are a reference from a different curve.
 
+## Fixed-base multiplication
+
+Key creation and signing use a signed comb with four blocks, six teeth, and
+spacing of 22 bits. It covers all 521 scalar bits with seven zero-padding
+bits. Let `d = k + (2^528 - 1)/2 mod n`. Summing the signed powers of
+`G/2` selected by `d` yields `k*G`. The high tooth selects whether
+to negate the table point, so each block stores 32 affine points. The full
+17 KiB table is read in the same order for every selection. The complete
+mixed-addition formula handles infinity and every selected point using
+88 additions and 21 doublings.
+
+The pinned libsecp256k1 uses the same signed-comb identity with configurable
+table sizes and context blinding. This table can be regenerated with
+`python3 tools/gen-generator-table.py` and is checked byte for byte in CI.
+Tests compare every scalar bit position, zero, and `n-1` with OpenSSL.
+Memcheck also taints the scalar along the optimized path.
+
+On the same Ryzen 9 8945HS host with GCC 13.3.0 Release builds, the median
+of five 150-operation samples changed as follows against
+`c355c7019499471cc30dfcda14d1b662db096c58` using the same benchmark.
+
+| Operation | Before fixed-base comb (µs) | With fixed-base comb (µs) |
+| --- | ---: | ---: |
+| Key creation | 1,517.6 | 316.5 |
+| ECDSA signing | 1,670.7 | 458.0 |
+| ECDSA verification | 1,914.2 | 1,949.3 |
+| Raw ECDH | 1,521.3 | 1,530.8 |
+
 [upstream]: https://github.com/bitcoin-core/secp256k1/tree/6e2c8bc4ecdc6e71dbe7a368f360d8d453ce435d
 [curve]: https://csrc.nist.gov/pubs/sp/800/186/final
 [ecdsa]: https://csrc.nist.gov/pubs/fips/186-5/final

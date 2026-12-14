@@ -21,6 +21,8 @@ void point_add(point *out, const point *a, const point *b);
 void point_double(point *out, const point *p);
 void point_negate(point *out, const point *p);
 void point_mul(point *out, const point *p, const scalar *k);
+/* Fixed-base multiplication out = k*G, with uniform table access. */
+void point_mul_generator(point *out, const scalar *k);
 /* Public-data joint multiplication out = g*G + k*p. */
 void point_mul_double_var(point *out, const scalar *g, const point *p, const scalar *k);
 uint32_t point_is_infinity(const point *p);

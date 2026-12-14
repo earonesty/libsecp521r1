@@ -122,7 +122,7 @@ int secp521r1_ec_pubkey_create(secp521r1_pubkey *out, const uint8_t seckey[SECP5
         return 0;
     }
     valid = secret_key_decode(&key, seckey);
-    point_mul(&result, &point_generator, &key);
+    point_mul_generator(&result, &key);
     valid &= pubkey_store_point(out, &result);
     mask_bytes(out->data, sizeof(out->data), valid);
     secure_clear(&key, sizeof(key));
@@ -203,7 +203,7 @@ static int pubkey_tweak(secp521r1_pubkey *key, const uint8_t *tweak, int multipl
     if (multiply) {
         point_mul(&p, &p, &value);
     } else {
-        point_mul(&adjustment, &point_generator, &value);
+        point_mul_generator(&adjustment, &value);
         point_add(&p, &p, &adjustment);
     }
     return (int)pubkey_store_point(key, &p);
@@ -371,7 +371,7 @@ static uint32_t sign_candidate(scalar *r, scalar *s, uint32_t *recovery_id,
     scalar inverse;
     uint32_t finite;
 
-    point_mul(&ephemeral, &point_generator, k);
+    point_mul_generator(&ephemeral, k);
     finite = point_x_scalar(r, recovery_id, &ephemeral);
     scalar_inverse(&inverse, k);
     scalar_mul(s, r, key);

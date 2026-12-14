@@ -78,6 +78,9 @@ static int check_group(uint8_t top_bit) {
         return 0;
     }
     (void)scalar_decode(&key, bytes);
+    point_mul_generator(&result, &key);
+    finite = point_to_affine(&x, &y, &result);
+    fe_select(&x, &x, &y, finite);
     point_mul(&result, &base, &key);
     point_negate(&base, &base);
     point_add(&result, &result, &base);

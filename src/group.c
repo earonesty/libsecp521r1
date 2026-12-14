@@ -31,6 +31,12 @@ typedef struct {
     fe plus, minus, u, v;
 } addition_terms;
 
+typedef struct {
+    fe x, y;
+} generator_affine;
+
+#include "precomputed_generator.inc"
+
 static void fe_triple(fe *out, const fe *a) {
     fe twice;
 
@@ -68,6 +74,18 @@ static void point_sum_xy(point *out, const addition_terms *terms, const fe *xy, 
     fe_add(&out->y, &out->y, &t);
 }
 
+static void point_sum(point *out, const fe *xx, const fe *yy, const fe *zz,
+                       const fe *xy, const fe *xz, const fe *yz) {
+    addition_terms terms;
+    fe t;
+
+    point_addition_terms(&terms, xx, yy, zz, xz);
+    point_sum_xy(out, &terms, xy, yz);
+    fe_mul(&t, xy, &terms.u);
+    fe_mul(&out->z, yz, &terms.minus);
+    fe_add(&out->z, &out->z, &t);
+}
+
 /* Recover a0*b1 + a1*b0 from the product of sums. */
 static void cross_product(fe *out, const fe *a0, const fe *a1, const fe *b0, const fe *b1,
                           const fe *product0, const fe *product1) {
@@ -81,8 +99,7 @@ static void cross_product(fe *out, const fe *a0, const fe *a1, const fe *b0, con
 }
 
 void point_add(point *out, const point *a, const point *b) {
-    addition_terms terms;
-    fe xx, yy, zz, xy, xz, yz, t;
+    fe xx, yy, zz, xy, xz, yz;
 
     /* Complete addition for a = -3 (Renes-Costello-Batina algorithm 4). */
     fe_mul(&xx, &a->x, &b->x);
@@ -91,11 +108,22 @@ void point_add(point *out, const point *a, const point *b) {
     cross_product(&xy, &a->x, &a->y, &b->x, &b->y, &xx, &yy);
     cross_product(&xz, &a->x, &a->z, &b->x, &b->z, &xx, &zz);
     cross_product(&yz, &a->y, &a->z, &b->y, &b->z, &yy, &zz);
-    point_addition_terms(&terms, &xx, &yy, &zz, &xz);
-    point_sum_xy(out, &terms, &xy, &yz);
-    fe_mul(&t, &xy, &terms.u);
-    fe_mul(&out->z, &yz, &terms.minus);
-    fe_add(&out->z, &out->z, &t);
+    point_sum(out, &xx, &yy, &zz, &xy, &xz, &yz);
+}
+
+static void point_add_affine(point *out, const point *a, const generator_affine *b) {
+    fe xx, yy, xy, xz, yz;
+    const fe zz = a->z;
+
+    /* Complete mixed addition, with the second point's z equal to one. */
+    fe_mul(&xx, &a->x, &b->x);
+    fe_mul(&yy, &a->y, &b->y);
+    cross_product(&xy, &a->x, &a->y, &b->x, &b->y, &xx, &yy);
+    fe_mul(&xz, &a->z, &b->x);
+    fe_add(&xz, &xz, &a->x);
+    fe_mul(&yz, &a->z, &b->y);
+    fe_add(&yz, &yz, &a->y);
+    point_sum(out, &xx, &yy, &zz, &xy, &xz, &yz);
 }
 
 void point_double(point *out, const point *p) {
@@ -139,12 +167,16 @@ uint32_t point_to_affine(fe *x, fe *y, const point *p) {
     return finite;
 }
 
+static uint32_t point_digit_equal(uint32_t a, uint32_t b) {
+    return (uint32_t)(((uint64_t)(a ^ b) - 1u) >> 63);
+}
+
 static void point_select_table(point *out, const point table[16], uint32_t digit) {
     unsigned i;
 
     *out = table[0];
     for (i = 1; i < 16; ++i) {
-        const uint32_t same = (uint32_t)(((uint64_t)(digit ^ i) - 1u) >> 63);
+        const uint32_t same = point_digit_equal(digit, i);
         fe_select(&out->x, &out->x, &table[i].x, same);
         fe_select(&out->y, &out->y, &table[i].y, same);
         fe_select(&out->z, &out->z, &table[i].z, same);
@@ -184,6 +216,60 @@ void point_mul(point *out, const point *p, const scalar *k) {
     secure_clear(&acc, sizeof(acc));
     secure_clear(&selected, sizeof(selected));
     secure_clear(table, sizeof(table));
+}
+
+static void point_select_generator(generator_affine *out, unsigned block, uint32_t digit) {
+    const generator_affine *table = generator_table[block];
+    const uint32_t negate = digit >> (GENERATOR_TEETH - 1);
+    const uint32_t index = (digit ^ (0u - negate)) & (GENERATOR_ENTRIES - 1u);
+    fe negative_y;
+    unsigned i;
+
+    *out = table[0];
+    for (i = 1; i < GENERATOR_ENTRIES; ++i) {
+        const uint32_t same = point_digit_equal(index, i);
+        fe_select(&out->x, &out->x, &table[i].x, same);
+        fe_select(&out->y, &out->y, &table[i].y, same);
+    }
+    fe_negate(&negative_y, &out->y);
+    fe_select(&out->y, &out->y, &negative_y, negate);
+    secure_clear(&negative_y, sizeof(negative_y));
+}
+
+void point_mul_generator(point *out, const scalar *k) {
+    uint8_t encoded[SCALAR_BYTES];
+    scalar recoded;
+    generator_affine term;
+    point acc = point_infinity;
+    unsigned row, block, tooth;
+
+    /* With d = k + (2^528-1)/2 mod n, the signed powers of G/2
+     * selected by d sum to k*G. Each table row groups six powers
+     * spaced 22 bits apart. The iteration step supplies the row shift. */
+    scalar_decode_reduce(&recoded, generator_comb_offset);
+    scalar_add(&recoded, &recoded, k);
+    scalar_encode(encoded, &recoded);
+    for (row = GENERATOR_SPACING; row > 0; --row) {
+        for (block = 0; block < GENERATOR_BLOCKS; ++block) {
+            uint32_t digit = 0;
+
+            for (tooth = 0; tooth < GENERATOR_TEETH; ++tooth) {
+                const unsigned bit = (block * GENERATOR_TEETH + tooth) * GENERATOR_SPACING + row - 1;
+                const uint32_t byte = encoded[SCALAR_BYTES - 1 - bit / 8];
+                digit |= ((byte >> (bit % 8)) & 1u) << tooth;
+            }
+            point_select_generator(&term, block, digit);
+            point_add_affine(&acc, &acc, &term);
+        }
+        if (row != 1) {
+            point_double(&acc, &acc);
+        }
+    }
+    *out = acc;
+    secure_clear(&acc, sizeof(acc));
+    secure_clear(&term, sizeof(term));
+    secure_clear(encoded, sizeof(encoded));
+    secure_clear(&recoded, sizeof(recoded));
 }
 
 void point_mul_double_var(point *out, const scalar *g, const point *p, const scalar *k) {

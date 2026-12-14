@@ -155,6 +155,36 @@ static void check_mul(const EC_GROUP *group, const EC_POINT *base, const BIGNUM 
     compare(&p, group, expected, ctx);
 }
 
+static void check_generator(const EC_GROUP *group, EC_POINT *expected, BN_CTX *ctx, BIGNUM *k) {
+    point fast, portable;
+    scalar value;
+    uint8_t bytes[SCALAR_BYTES], left[POINT_COMPRESSED_BYTES], right[POINT_COMPRESSED_BYTES];
+    unsigned i;
+
+    /* All scalar bit positions, plus zero and n-1. The latter two
+     * also exercise low and high comb digits after recoding. */
+    for (i = 0; i < 523; ++i) {
+        ++test_case;
+        BN_zero(k);
+        if (i < 521) {
+            CHECK(BN_set_bit(k, (int)i));
+        } else if (i == 522) {
+            CHECK(BN_copy(k, EC_GROUP_get0_order(group)) != NULL && BN_sub_word(k, 1));
+        }
+        CHECK(BN_bn2binpad(k, bytes, sizeof(bytes)) == SCALAR_BYTES);
+        CHECK(scalar_decode(&value, bytes));
+        CHECK(EC_POINT_mul(group, expected, k, NULL, NULL, ctx));
+        point_mul_generator(&fast, &value);
+        compare(&fast, group, expected, ctx);
+        if (i % 32u == 0 || i == 522) {
+            point_mul(&portable, &point_generator, &value);
+            CHECK(point_serialize(left, sizeof(left), &fast));
+            CHECK(point_serialize(right, sizeof(right), &portable));
+            CHECK(memcmp(left, right, sizeof(left)) == 0);
+        }
+    }
+}
+
 int main(void) {
     EC_GROUP *group = EC_GROUP_new_by_curve_name(NID_secp521r1);
     BN_CTX *ctx = BN_CTX_new();
@@ -176,6 +206,7 @@ int main(void) {
 
     check_basic(group, expected, ctx);
     check_invalid();
+    check_generator(group, expected, ctx, k);
     BN_zero(k);
     check_mul(group, EC_GROUP_get0_generator(group), k, expected, ctx);
     CHECK(BN_one(k));
