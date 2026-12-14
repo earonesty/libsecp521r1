@@ -85,8 +85,15 @@ half-products. Even the product of sums is bounded by nine products
 of two 30-bit digits per column. When combining the three parts,
 terms past bit 522 wrap with weight two. The combined column and its
 incoming carry fit in 64 bits. The reducer folds at bit 521 and unpacks
-back into canonical 32-bit words. The two backends share the column
-generator, which CI runs and compares with the checked-in source.
+back into canonical 32-bit words. The wide backend keeps the direct
+folded columns for squaring and uses a four-plus-five-digit Karatsuba
+split for multiplication, including the fused Jacobian products.
+Each input sum has four doubled digits and an unpaired high digit.
+The largest sum-product column has the weight of 16 original digit
+products, so it fits in a 128-bit accumulator for all three callers.
+The split uses 66 limb products per multiplication, down from 81.
+The two backends share the column generator, which CI runs and compares
+with the checked-in source.
 
 To compare multiplication and squaring on the same input chain, run the
 benchmark in a Release build. It reports five CPU-time samples and
@@ -667,6 +674,22 @@ also differ in compiler flags and linkage. With 3.5.10, raw ECDH was
 2–4% faster and blinded ECDH was 17–19% slower than default EVP on this
 host. The blinded row includes both scalar and projective blinding.
 
+The wide field split was compared with `ac37b91` on the same host.
+Each run rotated five operations in one process across 20 samples of
+450 operations. The two library revisions used shared Release builds,
+and the same four peer and scalar pairs were checked against the
+optimized OpenSSL 3.5.10 EVP implementation before timing. Each range
+spans the medians from CPU 2 and CPU 4, in microseconds per operation.
+
+| Compiler | Raw before | Raw with split | Blinded before | Blinded with split | EVP |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| GCC 13.3.0 | 197.8–199.5 | 198.2–199.2 | 245.1–248.0 | 245.1–248.1 | 217.1–217.5 |
+| Clang 18.1.3 | 213.6–213.8 | 209.9 | 261.7–263.5 | 256.3–259.6 | 217.3–217.6 |
+
+The split improved the Clang ECDH medians and held GCC within measurement
+variation. Raw ECDH was faster than EVP with both compilers. With scalar
+and projective blinding enabled, ECDH was still 13–19% slower than EVP.
+
 ## Fixed-base multiplication
 
 Key creation and signing use a signed comb with four blocks, six teeth, and
@@ -887,7 +910,7 @@ python3 tools/check-coverage.py build-coverage
 
 Use a fresh build directory for each run when comparing coverage, since
 GCC accumulates counters across test runs. On GCC 13.3.0 the wide build
-exercised 1,821 instrumented lines and 565 branch outcomes, and the
+exercised 1,798 instrumented lines and 589 branch outcomes, and the
 portable build exercised 1,846 lines and 549 branch outcomes.
 
 ## Context blinding
@@ -999,6 +1022,8 @@ The portable inversion change screened on CPU 2 at 0.96 unblinded and
 (seed 2053, 20,000 samples each). Both backends were built with GCC 13.3.0.
 Direct wide zero testing screened at 1.45 unblinded and 1.34 blinded
 for ECDH on CPU 2 (seed 2153, 20,000 samples each).
+The wide field split screened at 1.01 unblinded and 1.40 blinded for
+ECDH on CPU 2 (GCC 13.3.0, seed 3053, 20,000 samples each).
 
 [upstream]: https://github.com/bitcoin-core/secp256k1/tree/6e2c8bc4ecdc6e71dbe7a368f360d8d453ce435d
 [upstream-ecdh]: https://github.com/bitcoin-core/secp256k1/blob/6e2c8bc4ecdc6e71dbe7a368f360d8d453ce435d/include/secp256k1_ecdh.h

@@ -187,6 +187,42 @@ WIDE_INLINE void reduce_wide(fe *out, const uint128 columns[WIDE_LIMBS]) {
 
 #include "field_wide_columns.inc"
 
+WIDE_INLINE void wide_mul_columns(uint128 out[WIDE_LIMBS], const uint64_t x[WIDE_LIMBS],
+                                 const uint64_t y[WIDE_LIMBS]) {
+    uint64_t x_sum[5], y_sum[5];
+    uint128 low[WIDE_LIMBS], high[WIDE_LIMBS], cross[WIDE_LIMBS];
+    unsigned i;
+
+    /* Split each input after four digits and recover the cross terms
+     * from the product of sums. With B = 2^58, all inputs have digits
+     * below 24B and each pairwise product is below 216B^2 (see the
+     * fused callers). A sum-product column has weight at most 16
+     * because digit 4 of each sum has no low-half contribution. Both
+     * the doubled digits and the widened columns fit their types. */
+    for (i = 0; i < 4; ++i) {
+        x_sum[i] = x[i] + x[i + 4];
+        y_sum[i] = y[i] + y[i + 4];
+    }
+    x_sum[4] = x[8];
+    y_sum[4] = y[8];
+    wide_mul4_columns(low, x, y);
+    wide_mul5_columns(high, x + 4, y + 4);
+    wide_mul5_columns(cross, x_sum, y_sum);
+    for (i = 0; i < WIDE_LIMBS; ++i) {
+        cross[i] -= low[i] + high[i];
+    }
+
+    /* Assemble low + B^4 * cross + B^8 * high using B^9 = 2 mod p.
+     * The resulting columns retain the direct product's weight bound. */
+    for (i = 0; i < 4; ++i) {
+        out[i] = low[i] + 2 * (cross[i + 5] + high[i + 1]);
+    }
+    for (i = 4; i < 8; ++i) {
+        out[i] = low[i] + cross[i - 4] + 2 * high[i + 1];
+    }
+    out[8] = cross[4] + high[0];
+}
+
 void fe_mul(fe *out, const fe *a, const fe *b) {
     uint128 columns[WIDE_LIMBS];
 
