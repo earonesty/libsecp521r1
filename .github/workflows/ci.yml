@@ -184,3 +184,12 @@ jobs:
         run: |
           set -o pipefail
           python3 tools/check-coverage.py build | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Test the pinned libsecp256k1 reference
+        if: matrix.check == 'gcc-release' && matrix.backend == 'wide'
+        run: |
+          source="$RUNNER_TEMP/libsecp256k1-reference"
+          revision=$(tools/check-upstream.sh --revision)
+          git init --quiet "$source"
+          git -C "$source" fetch --depth=1 https://github.com/bitcoin-core/secp256k1.git "$revision"
+          git -C "$source" checkout --quiet --detach FETCH_HEAD
+          tools/check-upstream.sh --ci "$source" "$RUNNER_TEMP/libsecp256k1-reference-build"

@@ -45,6 +45,11 @@ git clone --branch v0.8.0 --depth 1 https://github.com/bitcoin-core/secp256k1.gi
 tools/check-upstream.sh /tmp/secp256k1-v0.8.0 /tmp/secp256k1-v0.8.0-build
 ```
 
+The Linux wide GCC release job uses the same script with `--ci` to run
+the upstream tests, examples, exhaustive checks, and Memcheck without
+collecting timings. It fetches the exact commit reported by
+`tools/check-upstream.sh --revision`.
+
 ## Initial baseline
 
 The upstream GCC 13.3.0 release build on an AMD Ryzen 9 8945HS (x86-64 Linux)
