@@ -245,6 +245,30 @@ scalars 45 and 46 and a blinding multiplier of one. Both signed sums are
 `23P`. Masked selection handles both cases, which are covered by
 OpenSSL differential and secret-taint tests.
 
+The early windows can omit the double from the table scan and skip
+exception masks. After the first digit, the accumulator coefficient
+`A` is a positive multiple of 32 before adding the next odd digit `d`.
+With `r` windows below that digit, the signed integer is
+`32^r*(A+d)+L` with `|L| < 32^r`. If the encoded scalar has at most
+`520 + 5r` bits, then `A < 2^520 + 32 < n-31`. In that range,
+`A` and `d` are nonzero and neither `d` nor `-d` can equal `A`
+modulo `n`. The formula still returns `Z=0` for an infinity base.
+The cutoff uses only the window number and encoding length. The
+order-seven build keeps the masks at every window because its
+subgroup uses a different order.
+
+The blinded differential suite also constructs the signed integer
+`(n+46)*2^125+1` using blinding multiplier `2^125`. This reaches
+the equal-point case with 25 windows remaining. Moving the cutoff one
+window later made this test fail against OpenSSL.
+
+On the same Ryzen host and CPU 2 with GCC 13.3.0 Release, two alternating
+runs per build of six 1,000-operation samples measured raw medians of
+216.2–220.0 µs at `21499a6` and 207.3–207.5 µs with the cutoff.
+Blinded medians moved from 261.7–263.7 µs to 255.4–257.3 µs.
+The optimized OpenSSL 3.5.10 EVP path measured 218.9–220.0 µs in the
+runs with the cutoff.
+
 With the paired benchmark on the same host and core, raw ECDH medians
 went from 1,042–1,117 µs at `2104253` to 806–818 µs after the coordinate
 change. Blinded medians went from 1,275–1,361 µs to 959–985 µs.
@@ -778,8 +802,8 @@ python3 tools/check-coverage.py build-coverage
 
 Use a fresh build directory for each run when comparing coverage, since
 GCC accumulates counters across test runs. On GCC 13.3.0 the wide build
-exercised 1,770 instrumented lines and 531 branch outcomes, and the
-portable build exercised 1,645 lines and 517 branch outcomes.
+exercised 1,775 instrumented lines and 539 branch outcomes, and the
+portable build exercised 1,650 lines and 525 branch outcomes.
 
 ## Context blinding
 

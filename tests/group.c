@@ -184,15 +184,17 @@ static void check_joint(const EC_GROUP *group, const EC_POINT *base, const BIGNU
 
 static void check_blinded_window_boundary(const EC_GROUP *group, EC_POINT *expected, BN_CTX *ctx, BIGNUM *k) {
     const uint8_t blind[SCALAR_BLIND_BYTES] = {[SCALAR_BLIND_BYTES - 1] = 1};
+    const uint8_t early_blind[SCALAR_BLIND_BYTES] = {0x20};
     const fe scale = {{17}};
     uint8_t encoded[SCALAR_BYTES] = {0};
     scalar value;
+    point result;
     unsigned i;
 
     /* Blinding by n sends both scalars to the same signed-digit sum
      * n+46 before the parity correction. Its last addition is 23P+23P. */
     for (i = 45; i <= 46; ++i) {
-        point result = point_generator;
+        result = point_generator;
 
         encoded[SCALAR_BYTES - 1] = (uint8_t)i;
         CHECK(scalar_decode(&value, encoded) && BN_set_word(k, i));
@@ -200,6 +202,22 @@ static void check_blinded_window_boundary(const EC_GROUP *group, EC_POINT *expec
         point_mul_blinded(&result, &result, &value, &scale, blind);
         compare(&result, group, expected, ctx);
     }
+    /* (n+46)*2^125+1 reaches the same equality with 25 windows
+     * remaining, the first window where a blinded scalar can reach n. */
+    CHECK(BN_set_word(k, 46) && BN_lshift(k, k, 125) && BN_add_word(k, 1));
+    CHECK(BN_bn2binpad(k, encoded, sizeof(encoded)) == SCALAR_BYTES);
+    CHECK(scalar_decode(&value, encoded));
+    CHECK(EC_POINT_mul(group, expected, k, NULL, NULL, ctx));
+    result = point_generator;
+    point_mul_blinded(&result, &result, &value, &scale, early_blind);
+    compare(&result, group, expected, ctx);
+
+    CHECK(EC_POINT_set_to_infinity(group, expected));
+    result = point_infinity;
+    point_mul(&result, &result, &value);
+    compare(&result, group, expected, ctx);
+    point_mul_blinded(&result, &result, &value, &scale, early_blind);
+    compare(&result, group, expected, ctx);
 }
 
 static void check_generator(const EC_GROUP *group, EC_POINT *expected, BN_CTX *ctx, BIGNUM *k) {

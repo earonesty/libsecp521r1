@@ -241,18 +241,21 @@ static void jacobian_fill(jacobian_term *term, const point *p) {
     jacobian_term_double(term);
 }
 
-static void jacobian_sign(jacobian_term *term, uint32_t negate) {
+static void jacobian_sign(jacobian_term *term, uint32_t negate, int check_exceptions) {
     fe negative_y;
 
     fe_negate(&negative_y, &term->base.p.y);
     fe_select(&term->base.p.y, &term->base.p.y, &negative_y, negate);
-    fe_negate(&negative_y, &term->twice.y);
-    fe_select(&term->twice.y, &term->twice.y, &negative_y, negate);
+    if (check_exceptions) {
+        fe_negate(&negative_y, &term->twice.y);
+        fe_select(&term->twice.y, &term->twice.y, &negative_y, negate);
+    }
     secure_clear(&negative_y, sizeof(negative_y));
 }
 
 static void jacobian_select_table(jacobian_term *out, const jacobian_term table[SECRET_POINT_ENTRIES],
-                                  uint32_t digit) {
+                                  uint32_t digit, int check_exceptions) {
+    const size_t bytes = check_exceptions ? sizeof(*out) : sizeof(out->base);
     unsigned char *destination = (unsigned char *)out;
     unsigned char mask[SECRET_POINT_ENTRIES];
     unsigned i;
@@ -260,9 +263,9 @@ static void jacobian_select_table(jacobian_term *out, const jacobian_term table[
     for (i = 0; i < SECRET_POINT_ENTRIES; ++i) {
         mask[i] = (unsigned char)limbs_mask(point_digit_equal(digit, i));
     }
-    /* Reduce each byte across entries before storing it. Every table
-     * byte is read at a fixed address with one mask reused per entry. */
-    for (i = 0; i < sizeof(*out); ++i) {
+    /* Reduce each byte across entries before storing it. The column
+     * count is public and one mask is reused per entry. */
+    for (i = 0; i < bytes; ++i) {
         unsigned char selected = 0;
         unsigned j;
 
@@ -277,11 +280,11 @@ static void jacobian_select_table(jacobian_term *out, const jacobian_term table[
 }
 
 static uint32_t jacobian_add_formula(jacobian_point *sum, const jacobian_point *a,
-                                     const jacobian_cached *b, int affine) {
+                                     const jacobian_cached *b, int affine, int test_equal) {
     fe z1z1, u1, s1, h, r, hh, hhh, v;
 
     /* add-1998-cmo-2 with the table entry's Z^2 and Z^3 cached.
-     * The public affine specialization has Z=1. */
+     * The public affine specialization has Z=1. The sum may alias a. */
     fe_square(&z1z1, &a->z);
     if (affine) {
         u1 = a->x;
@@ -309,18 +312,17 @@ static uint32_t jacobian_add_formula(jacobian_point *sum, const jacobian_point *
     if (!affine) {
         fe_mul(&sum->z, &sum->z, &b->p.z);
     }
-    return fe_is_zero(&h) & fe_is_zero(&r);
+    return test_equal ? fe_is_zero(&h) & fe_is_zero(&r) : 0;
 }
 
 static void jacobian_add_term(jacobian_point *out, const jacobian_point *a, const jacobian_term *b) {
     const uint32_t a_infinity = fe_is_zero(&a->z);
     const uint32_t b_infinity = fe_is_zero(&b->base.p.z);
     jacobian_point sum;
-    const uint32_t equal = jacobian_add_formula(&sum, a, &b->base, 0);
+    const uint32_t equal = jacobian_add_formula(&sum, a, &b->base, 0, 1);
 
-    /* Equal finite inputs use the selected precomputed double. The
-     * infinity masks take precedence over equality. Inverse inputs
-     * already give Z=0 in the formula. */
+    /* Equal finite inputs use the cached double. Infinity masks take
+     * precedence, and the formula yields Z=0 for inverse inputs. */
     jacobian_select(&sum, &sum, &b->twice, equal);
     jacobian_select(&sum, &sum, a, b_infinity);
     jacobian_select(out, &sum, &b->base.p, a_infinity);
@@ -383,13 +385,29 @@ static void point_mul_encoded(point *out, const point *p, const uint8_t *encoded
         const uint32_t negate = (digit >> (SECRET_POINT_WIDTH - 1)) ^ 1u;
         const uint32_t index = (digit ^ (0u - negate)) & (SECRET_POINT_ENTRIES - 1u);
 
-        jacobian_select_table(&selected, table, index);
-        jacobian_sign(&selected, negate);
+        /* With r windows below this row, the integer represented by the
+         * signed digits has the form 32^r*(A+d)+L with |L| < 32^r.
+         * A is a positive multiple of 32 after the first row, and d is
+         * odd with |d| <= 31. While bits-5r <= 520, A < 2^520+32 < n-31.
+         * Thus A and d are nonzero and A != ±d modulo the P-521 order.
+         * For an infinity base, the formula still returns Z=0. */
+#ifdef SECP521R1_TEST_EXHAUSTIVE
+        const int check_exceptions = 1;
+#else
+        const int check_exceptions = bits > 520 + (row - 1) * SECRET_POINT_WIDTH;
+#endif
+
+        jacobian_select_table(&selected, table, index, check_exceptions);
+        jacobian_sign(&selected, negate, check_exceptions);
         if (row == windows) {
             acc = selected.base.p;
         } else {
             jacobian_double_window(&acc);
-            jacobian_add_term(&acc, &acc, &selected);
+            if (check_exceptions) {
+                jacobian_add_term(&acc, &acc, &selected);
+            } else {
+                jacobian_add_formula(&acc, &acc, &selected.base, 0, 0);
+            }
         }
     }
     point_negate(&correction, p);
@@ -534,7 +552,7 @@ static void jacobian_add_var(jacobian_point *acc, const jacobian_cached *term, i
         *acc = term->p;
         return;
     }
-    if (jacobian_add_formula(&sum, acc, term, affine)) {
+    if (jacobian_add_formula(&sum, acc, term, affine, 1)) {
         jacobian_double(acc);
     } else {
         *acc = sum;

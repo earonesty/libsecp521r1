@@ -136,7 +136,7 @@ static void check_addition(const point subgroup[EXHAUSTIVE_ORDER]) {
                     jacobian_to_point(&result, &jacobian);
                     check_point(&result, expected);
                     jacobian_from_point(&jacobian, &z_squared, left);
-                    jacobian_sign(&term, 1);
+                    jacobian_sign(&term, 1, 1);
                     jacobian_add_term(&jacobian, &jacobian, &term);
                     jacobian_to_point(&result, &jacobian);
                     check_point(&result, &subgroup[(i + EXHAUSTIVE_ORDER - j) % EXHAUSTIVE_ORDER]);
