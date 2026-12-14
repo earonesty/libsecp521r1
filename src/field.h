@@ -59,6 +59,12 @@ void fe_sub(fe *out, const fe *a, const fe *b);
 void fe_scale_pow2(fe *out, const fe *a, unsigned shift);
 void fe_mul(fe *out, const fe *a, const fe *b);
 void fe_square(fe *out, const fe *a);
+/* Fused operations for the doubling formulas. The output may alias an
+ * input. The public factor is two or three, and public shifts are in [1, 3]. */
+void fe_mul_small(fe *out, const fe *a, const fe *b, unsigned factor);
+void fe_square_sub_scaled(fe *out, const fe *a, const fe *b, unsigned shift);
+void fe_mul_sub_scaled(fe *out, const fe *a, const fe *b, const fe *c, unsigned shift);
+void fe_scaled_sub(fe *out, const fe *a, unsigned shift, const fe *b);
 void fe_negate(fe *out, const fe *a);
 
 /* Inversion maps zero to zero. Square root returns 1 on success, or 0

@@ -32,6 +32,11 @@ static int check_field(fe a, fe b) {
     fe_sub(&result, &result, &a);
     fe_mul(&result, &result, &b);
     fe_square(&result, &result);
+    fe_mul_small(&result, &result, &b, 2);
+    fe_mul_small(&result, &result, &a, 3);
+    fe_square_sub_scaled(&result, &result, &b, 3);
+    fe_mul_sub_scaled(&result, &result, &b, &a, 3);
+    fe_scaled_sub(&result, &result, 2, &a);
     fe_negate(&result, &result);
     fe_inverse(&result, &result);
     select = fe_sqrt(&result, &result);

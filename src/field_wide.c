@@ -113,8 +113,9 @@ static void partial_carry(fe *out, const uint64_t in[WIDE_LIMBS]) {
     unsigned i;
 
     /* Carry each digit once in parallel. A carry past bit 522
-     * doubles when it wraps modulo 2^521-1. Scaling by eight gives
-     * the largest input (< 2^63), so all outputs stay below 2^60. */
+     * doubles when it wraps modulo 2^521-1. Even eight times a limb
+     * plus the subtraction bias fits in 64 bits, so these carries
+     * leave every output below 2^60. */
     out->limb[0] = (in[0] & mask_limb) + 2 * (in[WIDE_LIMBS - 1] >> WIDE_BITS);
     for (i = 1; i < WIDE_LIMBS; ++i) {
         out->limb[i] = (in[i] & mask_limb) + (in[i - 1] >> WIDE_BITS);
@@ -131,17 +132,25 @@ void fe_add(fe *out, const fe *a, const fe *b) {
     partial_carry(out, sums);
 }
 
-void fe_sub(fe *out, const fe *a, const fe *b) {
+static void subtract_words(fe *out, const fe *a, unsigned shift, const fe *b) {
     uint64_t differences[WIDE_LIMBS];
     unsigned i;
 
     /* Add 16p limbwise before subtracting. Each added digit is
      * larger than a limb of b, including at the top. */
     for (i = 0; i < WIDE_LIMBS - 1; ++i) {
-        differences[i] = a->limb[i] + 16 * mask_limb - b->limb[i];
+        differences[i] = (a->limb[i] << shift) + 16 * mask_limb - b->limb[i];
     }
-    differences[WIDE_LIMBS - 1] = a->limb[WIDE_LIMBS - 1] + 16 * mask_top - b->limb[WIDE_LIMBS - 1];
+    differences[WIDE_LIMBS - 1] = (a->limb[WIDE_LIMBS - 1] << shift) + 16 * mask_top - b->limb[WIDE_LIMBS - 1];
     partial_carry(out, differences);
+}
+
+void fe_sub(fe *out, const fe *a, const fe *b) {
+    subtract_words(out, a, 0, b);
+}
+
+void fe_scaled_sub(fe *out, const fe *a, unsigned shift, const fe *b) {
+    subtract_words(out, a, shift, b);
 }
 
 void fe_scale_pow2(fe *out, const fe *a, unsigned shift) {
@@ -157,10 +166,10 @@ void fe_scale_pow2(fe *out, const fe *a, unsigned shift) {
 static void reduce_wide(fe *out, const uint128 columns[WIDE_LIMBS]) {
     uint64_t *value = out->limb;
     unsigned i;
-    /* Nine products with weight at most two fit in 125 bits at
-     * this input bound. Split them into three radix-2^58 digits.
-     * The first limb receives at most three low or middle digits
-     * and twice a high digit (< 2^9), so outputs stay below 2^60. */
+    /* Plain products fit in 125 bits and fused products in 127.
+     * Split the columns into three radix-2^58 digits. The first
+     * limb receives at most three low or middle digits and twice
+     * a high digit (< 2^11), so all outputs stay below 2^60. */
     value[0] = ((uint64_t)columns[0] & mask_limb) +
         2 * (((uint64_t)(columns[8] >> WIDE_BITS) & mask_limb) + (uint64_t)(columns[7] >> (2 * WIDE_BITS)));
     value[1] = ((uint64_t)columns[1] & mask_limb) +
@@ -185,5 +194,45 @@ void fe_square(fe *out, const fe *a) {
     uint128 columns[WIDE_LIMBS];
 
     wide_square_columns(columns, a->limb);
+    reduce_wide(out, columns);
+}
+
+void fe_mul_small(fe *out, const fe *a, const fe *b, unsigned factor) {
+    uint128 columns[WIDE_LIMBS];
+    uint64_t scaled[WIDE_LIMBS];
+    unsigned i;
+
+    /* Multiplying one operand by at most three keeps all columns below 2^127. */
+    for (i = 0; i < WIDE_LIMBS; ++i) {
+        scaled[i] = b->limb[i] * factor;
+    }
+    wide_mul_columns(columns, a->limb, scaled);
+    reduce_wide(out, columns);
+}
+
+static void subtract_scaled(uint128 columns[WIDE_LIMBS], const fe *a, unsigned shift) {
+    unsigned i;
+
+    /* Add 128p as a positive digit bias. Even the narrow top digit
+     * covers the largest shifted limb, so the subtraction is unsigned. */
+    for (i = 0; i < WIDE_LIMBS - 1; ++i) {
+        columns[i] += ((uint128)mask_limb << 7) - (a->limb[i] << shift);
+    }
+    columns[WIDE_LIMBS - 1] += ((uint128)mask_top << 7) - (a->limb[WIDE_LIMBS - 1] << shift);
+}
+
+void fe_square_sub_scaled(fe *out, const fe *a, const fe *b, unsigned shift) {
+    uint128 columns[WIDE_LIMBS];
+
+    wide_square_columns(columns, a->limb);
+    subtract_scaled(columns, b, shift);
+    reduce_wide(out, columns);
+}
+
+void fe_mul_sub_scaled(fe *out, const fe *a, const fe *b, const fe *c, unsigned shift) {
+    uint128 columns[WIDE_LIMBS];
+
+    wide_mul_columns(columns, a->limb, b->limb);
+    subtract_scaled(columns, c, shift);
     reduce_wide(out, columns);
 }

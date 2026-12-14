@@ -99,6 +99,41 @@ uint32_t fe_is_zero(const fe *a) {
     return fe_equal(a, &fe_zero);
 }
 
+void fe_mul_small(fe *out, const fe *a, const fe *b, unsigned factor) {
+    fe product, twice;
+
+    fe_mul(&product, a, b);
+    fe_scale_pow2(&twice, &product, 1);
+    if (factor == 2) {
+        *out = twice;
+    } else {
+        fe_add(out, &twice, &product);
+    }
+}
+
+void fe_square_sub_scaled(fe *out, const fe *a, const fe *b, unsigned shift) {
+    fe scaled;
+
+    fe_scale_pow2(&scaled, b, shift);
+    fe_square(out, a);
+    fe_sub(out, out, &scaled);
+}
+
+void fe_mul_sub_scaled(fe *out, const fe *a, const fe *b, const fe *c, unsigned shift) {
+    fe scaled;
+
+    fe_scale_pow2(&scaled, c, shift);
+    fe_mul(out, a, b);
+    fe_sub(out, out, &scaled);
+}
+
+void fe_scaled_sub(fe *out, const fe *a, unsigned shift, const fe *b) {
+    fe scaled;
+
+    fe_scale_pow2(&scaled, a, shift);
+    fe_sub(out, &scaled, b);
+}
+
 #endif
 
 void fe_negate(fe *out, const fe *a) {

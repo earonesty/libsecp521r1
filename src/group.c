@@ -173,19 +173,12 @@ static void jacobian_double(jacobian_point *p) {
     fe_mul(&beta, &p->x, &gamma);
     fe_add(&sum, &p->x, &delta);
     fe_sub(&difference, &p->x, &delta);
-    fe_mul(&alpha, &sum, &difference);
-    fe_triple(&alpha, &alpha);
-    fe_mul(&p->z, &p->z, &p->y);
-    fe_scale_pow2(&p->z, &p->z, 1);
-    fe_scale_pow2(&sum, &beta, 3);
-    fe_scale_pow2(&beta, &beta, 2);
-    fe_square(&p->x, &alpha);
-    fe_sub(&p->x, &p->x, &sum);
-    fe_sub(&difference, &beta, &p->x);
-    fe_mul(&p->y, &alpha, &difference);
+    fe_mul_small(&alpha, &sum, &difference, 3);
+    fe_mul_small(&p->z, &p->z, &p->y, 2);
+    fe_square_sub_scaled(&p->x, &alpha, &beta, 3);
+    fe_scaled_sub(&difference, &beta, 2, &p->x);
     fe_square(&gamma, &gamma);
-    fe_scale_pow2(&gamma, &gamma, 3);
-    fe_sub(&p->y, &p->y, &gamma);
+    fe_mul_sub_scaled(&p->y, &alpha, &difference, &gamma, 3);
 }
 
 static void jacobian_from_point(jacobian_point *q, fe *z_squared, const point *p) {
