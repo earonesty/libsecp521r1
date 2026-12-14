@@ -185,6 +185,29 @@ static void check_add_modulus(void) {
 }
 
 #ifdef SECP521R1_FIELD_WIDE
+static void check_wide_zero(void) {
+    const fe zero = {{0}};
+    unsigned k, i;
+
+    /* The normalized radix digits for k*p have up to 60 top bits.
+     * Check the exact multiples and their immediate neighbors. */
+    CHECK(fe_is_zero(&zero));
+    for (k = 1; k <= 8; ++k) {
+        fe value;
+
+        value.limb[0] = (UINT64_C(1) << 58) - k;
+        for (i = 1; i < FE_WIDE_LIMBS - 1; ++i) {
+            value.limb[i] = FE_WIDE_MASK;
+        }
+        value.limb[FE_WIDE_LIMBS - 1] = ((uint64_t)k << 57) - 1;
+        CHECK(fe_is_zero(&value));
+        ++value.limb[0];
+        CHECK(!fe_is_zero(&value));
+        value.limb[0] -= 2;
+        CHECK(!fe_is_zero(&value));
+    }
+}
+
 static void check_wide_bounds(const BIGNUM *prime, BN_CTX *ctx) {
     const uint64_t max = (UINT64_C(1) << 60) - 1;
     const fe a = {{max, max, max, max, max, max, max, max, max}};
@@ -341,6 +364,7 @@ int main(void) {
     CHECK(BN_set_bit(prime, 521));
     CHECK(BN_sub_word(prime, 1));
 #ifdef SECP521R1_FIELD_WIDE
+    check_wide_zero();
     check_wide_bounds(prime, ctx);
 #endif
     BN_zero(edges[0]);

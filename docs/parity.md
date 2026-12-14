@@ -539,7 +539,7 @@ based on the target compiler's integer support. P-521 follows the same
 approach. The implementations share encoded values and higher-level
 arithmetic. The wide backend holds residues in nine radix-2^58 limbs with
 each limb below `2^60`. Intermediate operations distribute carries locally,
-and serialization, zero testing and parity contract to a canonical residue.
+and serialization and parity contract to a canonical residue.
 Since 2^521 is congruent to 1 modulo the P-521 prime, a product digit or carry
 that wraps at bit 522 enters the low limbs multiplied by two. Full carry
 propagation folds at bit 521 and maps the modulus to zero. See
@@ -556,6 +556,19 @@ mapping branchless in release builds. CI verifies the column and table
 generators. Tests compare the backends through bytes, check arithmetic at
 the maximum allowed limb, and cover `(p-2^29)^2`, whose residue is the
 wide-limb boundary at `2^58`.
+
+Wide zero testing uses the redundant limbs directly. With radix `B = 2^58`,
+an input representing zero equals `k×p` as an integer for some `k < B`.
+Its low digit determines `k` because `p ≡ −1 (mod B)`. A single carry pass
+checks `a+k = k×2^521` by testing the low 521 bits and the remaining
+carry. The tests cover all multiples from `p` through `8p` and both
+neighbors of each multiple. GCC and Clang Memcheck exercise the test on
+secret inputs through field arithmetic and ECDH.
+
+With the paired benchmark on CPU 2, two alternating runs per build of six
+500-operation samples, raw ECDH medians moved from 234–235 µs at `6ed0f90`
+to 226–229 µs. Blinded medians moved from 281–294 µs to 274–277 µs.
+OpenSSL EVP measured 252–255 µs in the runs with direct zero testing.
 
 The paired ECDH benchmark on the Ryzen 9 8945HS with GCC 13.3.0 Release
 measured wide raw ECDH medians of 1,255–1,271 µs at `528291e` and
@@ -796,6 +809,8 @@ screening threshold.
 The portable inversion change screened on CPU 2 at 0.96 unblinded and
 0.94 blinded for ECDH, and 1.81 unblinded and 0.98 blinded for signing
 (seed 2053, 20,000 samples each). Both backends were built with GCC 13.3.0.
+Direct wide zero testing screened at 1.45 unblinded and 1.34 blinded
+for ECDH on CPU 2 (seed 2153, 20,000 samples each).
 
 [upstream]: https://github.com/bitcoin-core/secp256k1/tree/6e2c8bc4ecdc6e71dbe7a368f360d8d453ce435d
 [modinv64]: https://github.com/bitcoin-core/secp256k1/blob/6e2c8bc4ecdc6e71dbe7a368f360d8d453ce435d/src/modinv64_impl.h

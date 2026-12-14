@@ -90,15 +90,20 @@ uint32_t fe_is_odd(const fe *in) {
 }
 
 uint32_t fe_is_zero(const fe *a) {
-    fe canonical;
-    uint64_t any = 0;
+    const uint64_t multiple = (UINT64_C(0) - a->limb[0]) & mask_limb;
+    uint64_t carry = multiple, low = 0;
     unsigned i;
 
-    contract(&canonical, a);
-    for (i = 0; i < WIDE_LIMBS; ++i) {
-        any |= canonical.limb[i];
+    /* If a represents k*p, the limb bounds give k < 2^58 and the
+     * bottom digit is -k modulo 2^58. Check a+k=k*2^521 directly. */
+    for (i = 0; i < WIDE_LIMBS - 1; ++i) {
+        carry += a->limb[i];
+        low |= carry & mask_limb;
+        carry >>= WIDE_BITS;
     }
-    return (uint32_t)(any == 0);
+    carry += a->limb[WIDE_LIMBS - 1];
+    low |= (carry & mask_top) | ((carry >> WIDE_TOP_BITS) ^ multiple);
+    return (uint32_t)(low == 0);
 }
 
 uint32_t fe_equal(const fe *a, const fe *b) {
