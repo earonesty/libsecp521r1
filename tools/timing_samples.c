@@ -28,6 +28,7 @@ typedef struct {
     const secp521r1_context *context;
     secp521r1_pubkey peer;
     uint8_t secret[SECP521R1_SECKEY_BYTES];
+    uint8_t nonce[SECP521R1_SECKEY_BYTES];
     uint8_t digest[SECP521R1_SHA512_BYTES];
     uint8_t tweak[SECP521R1_SECKEY_BYTES];
     union {
@@ -113,6 +114,20 @@ static int sign(fixture *f, unsigned category) {
     return secp521r1_ecdsa_sign_sha512_with_context(f->context, &f->output.signature, f->digest, f->secret);
 }
 
+static int copy_nonce(uint8_t nonce[SECP521R1_SECKEY_BYTES], const uint8_t *message,
+                      const uint8_t *key, unsigned int attempt, void *data) {
+    (void)message;
+    (void)key;
+    memcpy(nonce, data, SECP521R1_SECKEY_BYTES);
+    return attempt == 0;
+}
+
+static int sign_nonce(fixture *f, unsigned category) {
+    (void)category;
+    return secp521r1_ecdsa_sign_digest_with_nonce(f->context, &f->output.signature, NULL,
+                                                  f->digest, sizeof(f->digest), f->secret, copy_nonce, f->nonce);
+}
+
 static int ecdh(fixture *f, unsigned category) {
     (void)category;
     return secp521r1_ecdh_raw_with_context(f->context, f->output.shared, &f->peer, f->secret);
@@ -151,25 +166,27 @@ static int calibration(fixture *f, unsigned category) {
 static const operation operations[] = {
     {"keygen", keygen, sizeof(secp521r1_pubkey)},
     {"sign", sign, sizeof(secp521r1_ecdsa_signature)},
+    {"sign-nonce", sign_nonce, sizeof(secp521r1_ecdsa_signature)},
     {"ecdh", ecdh, SECP521R1_ECDH_BYTES},
     {"ecdh-derive", ecdh_derive, 2 * SECP521R1_ECDH_BYTES},
     {"keypair-tweak", keypair_tweak, sizeof(secp521r1_keypair)},
     {"calibration", calibration, 0}
 };
 
-static void prepare_secret(fixture *f, uint64_t *random, unsigned category) {
+static void prepare_scalar(uint8_t bytes[SECP521R1_SECKEY_BYTES], uint64_t *random,
+                            unsigned category, uint8_t fixed) {
     size_t i;
 
     if (category == 0) {
-        memset(f->secret, 0, sizeof(f->secret));
-        f->secret[sizeof(f->secret) - 1] = 1;
+        memset(bytes, 0, SECP521R1_SECKEY_BYTES);
+        bytes[SECP521R1_SECKEY_BYTES - 1] = fixed;
     } else {
         do {
-            for (i = 0; i < sizeof(f->secret); ++i) {
-                f->secret[i] = (uint8_t)test_random(random);
+            for (i = 0; i < SECP521R1_SECKEY_BYTES; ++i) {
+                bytes[i] = (uint8_t)test_random(random);
             }
-            f->secret[0] &= 1u;
-        } while (!secp521r1_ec_seckey_verify(f->secret));
+            bytes[0] &= 1u;
+        } while (!secp521r1_ec_seckey_verify(bytes));
     }
 }
 
@@ -179,7 +196,10 @@ static uint64_t measure(fixture *f, const operation *op, unsigned category, uint
     size_t i;
     int result;
 
-    prepare_secret(f, random, category);
+    prepare_scalar(f->secret, random, category, 1);
+    if (op->operation == sign_nonce) {
+        prepare_scalar(f->nonce, random, category, 2);
+    }
     if (op->operation == keypair_tweak &&
         !secp521r1_keypair_create_with_context(f->context, &f->output.keypair, f->secret)) {
         fail("Timing keypair setup failed");
@@ -223,7 +243,7 @@ int main(int argc, char **argv) {
     size_t i;
 
     if (argc != 5) {
-        fail("Usage: timing_samples [keygen|sign|ecdh|ecdh-derive|keypair-tweak|calibration]"
+        fail("Usage: timing_samples [keygen|sign|sign-nonce|ecdh|ecdh-derive|keypair-tweak|calibration]"
              " [blinded|unblinded] samples seed");
     }
     for (i = 0; i < sizeof(operations) / sizeof(operations[0]); ++i) {

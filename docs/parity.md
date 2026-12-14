@@ -477,6 +477,16 @@ signature success decisions released for timing purposes. The
 private-key validity flag is folded into the final result after those
 decisions.
 
+Like [libsecp256k1's nonce callback][upstream-nonce], the optional ECDSA
+nonce function gets an attempt counter and may abort. The P-521 callback
+receives the 66-byte reduced message representative and canonical key,
+with a scalar-one substitute for invalid keys. It supplies a 66-byte
+scalar in `[1,n-1]`. The signer retries rejected candidates, honors an
+abort, and clears its outputs after 128 unsuccessful callback attempts.
+The standalone and recoverable paths use the same signer with either a
+randomized context or the context-free path. RFC 6979 vectors exercise
+both nonce sources and OpenSSL verifies the resulting signatures.
+
 OpenSSL verifies signatures over SHA-256, SHA-384, SHA-512 and a
 synthetic 768-bit digest. The tests verify RFC 6979 SHA-256 and SHA-384
 signatures, and exercise a digest above the group order, truncation
@@ -893,13 +903,14 @@ the order, the order plus one, and the zero-`s` candidate. The test checks
 the signature against a direct run and checks verification, recovery,
 and the recovery ID on the randomized-context path.
 
-The test compiles the library signing source with a substituted nonce
-generator. The GCC coverage gate reads production object counters and
-checks both `disclose_retry_result(success)` conditions separately in
-the nonce-injection object. Both outcomes of each condition must run in
-that test, and all other instrumented lines and branches must run in
-the production objects. The check also fails when counter files are
-missing. CI applies it to both field backends.
+The retry test drives the public nonce callback through the linked
+library. It also checks aborts, exhausting the attempt limit, the reduced
+callback message, and output clearing for invalid private keys. Memcheck
+marks rejected and accepted nonce candidates and private keys secret.
+The GCC coverage gate requires both outcomes of every instrumented branch
+and execution of every instrumented line in the production objects. The
+check also fails when counter files are missing. CI applies it to both
+field backends.
 
 ```sh
 CFLAGS=--coverage cmake -S . -B build-coverage -DCMAKE_BUILD_TYPE=Debug -DSECP521R1_FIELD_BACKEND=wide
@@ -910,8 +921,8 @@ python3 tools/check-coverage.py build-coverage
 
 Use a fresh build directory for each run when comparing coverage, since
 GCC accumulates counters across test runs. On GCC 13.3.0 the wide build
-exercised 1,798 instrumented lines and 589 branch outcomes, and the
-portable build exercised 1,846 lines and 549 branch outcomes.
+exercised 1,811 instrumented lines and 599 branch outcomes, and the
+portable build exercised 1,859 lines and 559 branch outcomes.
 
 ## Context blinding
 
@@ -960,9 +971,12 @@ The collector shuffles balanced classes, a fixed valid secret scalar and
 independently generated synthetic scalars. It discards 64 warm-up
 measurements. Keypair setup, key generation for the input classes,
 validation, and trace I/O occur outside the timed interval. The collector
-supports `keygen`, `sign`, `ecdh`, `ecdh-derive`, and `keypair-tweak` with an unblinded
-or a consistently seeded blinded context. The raw trace records the
-backend, compiler, build configuration, seed, clock, and tick frequency.
+supports `keygen`, `sign`, `sign-nonce`, `ecdh`, `ecdh-derive`, and
+`keypair-tweak` with an unblinded or a consistently seeded blinded context.
+The `sign-nonce` collector prepares the synthetic nonce alongside the key
+outside the timed interval and copies it into the callback output during
+signing. The trace records the backend, compiler, build configuration,
+seed, clock, and tick frequency.
 
 The runner uses [fixed-versus-random Welch tests][dudect] on all measurements
 and on class-independent pooled limits at the 99th, 95th, and 90th
@@ -1024,11 +1038,15 @@ Direct wide zero testing screened at 1.45 unblinded and 1.34 blinded
 for ECDH on CPU 2 (seed 2153, 20,000 samples each).
 The wide field split screened at 1.01 unblinded and 1.40 blinded for
 ECDH on CPU 2 (GCC 13.3.0, seed 3053, 20,000 samples each).
+The shared signer screened at 0.83 unblinded and 1.13 blinded with
+the default nonce source, and at 1.15 unblinded and 1.27 blinded with
+the nonce callback (GCC 13.3.0, CPU 2, seed 3153, 20,000 samples each).
 
 [upstream]: https://github.com/bitcoin-core/secp256k1/tree/6e2c8bc4ecdc6e71dbe7a368f360d8d453ce435d
 [upstream-ecdh]: https://github.com/bitcoin-core/secp256k1/blob/6e2c8bc4ecdc6e71dbe7a368f360d8d453ce435d/include/secp256k1_ecdh.h
 [upstream-odd-table]: https://github.com/bitcoin-core/secp256k1/blob/6e2c8bc4ecdc6e71dbe7a368f360d8d453ce435d/src/ecmult_impl.h#L73-L110
 [openssl-35]: https://github.com/openssl/openssl/releases/tag/openssl-3.5.10
+[upstream-nonce]: https://github.com/bitcoin-core/secp256k1/blob/6e2c8bc4ecdc6e71dbe7a368f360d8d453ce435d/include/secp256k1.h#L682-L712
 [modinv64]: https://github.com/bitcoin-core/secp256k1/blob/6e2c8bc4ecdc6e71dbe7a368f360d8d453ce435d/src/modinv64_impl.h
 [modinv32]: https://github.com/bitcoin-core/secp256k1/blob/6e2c8bc4ecdc6e71dbe7a368f360d8d453ce435d/src/modinv32_impl.h
 [safegcd]: https://troll.iis.sinica.edu.tw/by-publ/recent/safegcd.pdf#page=27

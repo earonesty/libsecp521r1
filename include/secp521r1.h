@@ -250,6 +250,30 @@ SECP521R1_EXPORT int secp521r1_ecdsa_sign_digest_with_context(const secp521r1_co
                                                             secp521r1_ecdsa_signature *out,
                                                             const uint8_t *digest, size_t digest_len,
                                                             const uint8_t seckey[SECP521R1_SECKEY_BYTES]);
+
+/* Write a fresh, secret nonce as a 66-byte big-endian scalar in [1,n-1].
+ * Return 1 to supply a candidate, or 0 to abort. An out-of-range nonce
+ * or a zero signature component causes a retry with the next attempt
+ * number. Attempts start at zero and are limited to 128 per signature.
+ *
+ * message is the big-endian ECDSA message representative reduced modulo
+ * n. key is the canonical secret key, or scalar one when the input key
+ * is invalid. The pointers are valid only for the duration of the call.
+ * Use a cryptographically secure random nonce or a keyed derivation
+ * that binds the message, algorithm and attempt. Keep nonce and key
+ * material secret. The callback's return value and retry count are public. */
+typedef int (*secp521r1_ecdsa_nonce_fn)(
+    uint8_t nonce[SECP521R1_SECKEY_BYTES], const uint8_t message[SECP521R1_SECKEY_BYTES],
+    const uint8_t key[SECP521R1_SECKEY_BYTES], unsigned int attempt, void *data);
+
+/* Sign with a caller-supplied nonce function. A null nonce function uses
+ * the default deterministic signer and ignores data. context and
+ * recovery_id may be null. On failure, clear both outputs, if supplied. */
+SECP521R1_EXPORT int secp521r1_ecdsa_sign_digest_with_nonce(
+    const secp521r1_context *context, secp521r1_ecdsa_signature *out, int *recovery_id,
+    const uint8_t *digest, size_t digest_len, const uint8_t seckey[SECP521R1_SECKEY_BYTES],
+    secp521r1_ecdsa_nonce_fn nonce_fn, void *data);
+
 SECP521R1_EXPORT int secp521r1_ecdsa_verify_digest(const secp521r1_ecdsa_signature *signature,
                                                  const uint8_t *digest, size_t digest_len,
                                                  const secp521r1_pubkey *key);

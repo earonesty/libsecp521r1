@@ -669,7 +669,7 @@ static uint32_t sign_candidate(const secp521r1_context *context, scalar *r, scal
 }
 
 static int disclose_retry_result(uint32_t flag) {
-    /* The RFC 6979 retry decision exposes only an exceptional failure.
+    /* The retry decision exposes only an exceptional failure.
      * It occurs when k is outside [1,n-1] or a signature component is
      * zero. Keep secret-key validity out of this decision. */
 #ifdef SECP521R1_MEMCHECK
@@ -678,13 +678,18 @@ static int disclose_retry_result(uint32_t flag) {
     return (int)flag;
 }
 
-static int ecdsa_sign(const secp521r1_context *context, secp521r1_ecdsa_signature *out,
-                      int *recovery_id, const uint8_t *digest, size_t digest_len, const uint8_t *seckey) {
+static int ecdsa_sign(
+    const secp521r1_context *context, secp521r1_ecdsa_signature *out, int *recovery_id,
+    const uint8_t *digest, size_t digest_len, const uint8_t seckey[SECP521R1_SECKEY_BYTES],
+    secp521r1_ecdsa_nonce_fn nonce_fn, void *data) {
+    enum { NONCE_ATTEMPT_LIMIT = 128 };
     static const uint8_t one[SCALAR_BYTES] = {[SCALAR_BYTES - 1] = 1};
-    uint8_t encoded[SCALAR_BYTES], digest_octets[SCALAR_BYTES];
+    uint8_t key_octets[SCALAR_BYTES], candidate[SCALAR_BYTES], digest_octets[SCALAR_BYTES];
     scalar key, fallback, message, k, r, s;
     rfc6979_nonce nonce;
-    uint32_t valid, success, candidate_id = 0, high_s;
+    unsigned int attempt = 0;
+    int signed_ok = 0;
+    uint32_t valid, candidate_id = 0;
 
     if (recovery_id != NULL) {
         *recovery_id = 0;
@@ -699,38 +704,59 @@ static int ecdsa_sign(const secp521r1_context *context, secp521r1_ecdsa_signatur
     valid = secret_key_decode(&key, seckey);
     scalar_decode_reduce(&fallback, one);
     scalar_select(&key, &fallback, &key, valid);
-    scalar_encode(encoded, &key);
+    scalar_encode(key_octets, &key);
     digest_scalar(&message, digest_octets, digest, digest_len);
     if (digest_len >= SCALAR_BYTES) {
         /* Shorter inputs fit below n. Reduce longer inputs for bits2octets. */
         scalar_encode(digest_octets, &message);
     }
-    rfc6979_nonce_init(&nonce, encoded, digest_octets);
-    do {
-        rfc6979_nonce_generate(&nonce, encoded);
-        success = secret_key_decode(&k, encoded);
-        if (disclose_retry_result(success)) {
-            success = sign_candidate(context, &r, &s, recovery_id != NULL ? &candidate_id : NULL,
-                                     &key, &message, &k);
-            if (disclose_retry_result(success)) {
+    if (nonce_fn == NULL) {
+        rfc6979_nonce_init(&nonce, key_octets, digest_octets);
+    }
+    while (attempt < NONCE_ATTEMPT_LIMIT) {
+        if (nonce_fn == NULL) {
+            rfc6979_nonce_generate(&nonce, candidate);
+        } else {
+            memset(candidate, 0, sizeof(candidate));
+            if (!nonce_fn(candidate, digest_octets, key_octets, attempt++, data)) {
                 break;
             }
         }
-    } while (1);
-    high_s = scalar_normalize_s(&s);
-    if (recovery_id != NULL) {
-        *recovery_id = (int)((candidate_id ^ high_s) & limbs_mask(valid));
+        if (disclose_retry_result(secret_key_decode(&k, candidate)) &&
+            disclose_retry_result(sign_candidate(context, &r, &s,
+                                  recovery_id != NULL ? &candidate_id : NULL, &key, &message, &k))) {
+            signed_ok = 1;
+            break;
+        }
     }
-    signature_store(out, &r, &s);
-    mask_bytes(out->data, sizeof(out->data), valid);
+    if (signed_ok) {
+        const uint32_t high_s = scalar_normalize_s(&s);
+
+        if (recovery_id != NULL) {
+            *recovery_id = (int)((candidate_id ^ high_s) & limbs_mask(valid));
+        }
+        signature_store(out, &r, &s);
+        mask_bytes(out->data, sizeof(out->data), valid);
+    } else {
+        memset(out, 0, sizeof(*out));
+        valid = 0;
+    }
 
     rfc6979_nonce_clear(&nonce);
-    secure_clear(encoded, sizeof(encoded));
+    secure_clear(candidate, sizeof(candidate));
+    secure_clear(key_octets, sizeof(key_octets));
     secure_clear(&key, sizeof(key));
     secure_clear(&k, sizeof(k));
     secure_clear(&r, sizeof(r));
     secure_clear(&s, sizeof(s));
     return (int)valid;
+}
+
+int secp521r1_ecdsa_sign_digest_with_nonce(
+    const secp521r1_context *context, secp521r1_ecdsa_signature *out, int *recovery_id,
+    const uint8_t *digest, size_t digest_len, const uint8_t seckey[SECP521R1_SECKEY_BYTES],
+    secp521r1_ecdsa_nonce_fn nonce_fn, void *data) {
+    return ecdsa_sign(context, out, recovery_id, digest, digest_len, seckey, nonce_fn, data);
 }
 
 int secp521r1_ecdsa_sign_sha512(secp521r1_ecdsa_signature *out, const uint8_t digest[SECP521R1_SHA512_BYTES],
@@ -753,7 +779,7 @@ int secp521r1_ecdsa_sign_digest(secp521r1_ecdsa_signature *out, const uint8_t *d
 int secp521r1_ecdsa_sign_digest_with_context(const secp521r1_context *context,
                                             secp521r1_ecdsa_signature *out, const uint8_t *digest,
                                             size_t digest_len, const uint8_t seckey[SECP521R1_SECKEY_BYTES]) {
-    return ecdsa_sign(context, out, NULL, digest, digest_len, seckey);
+    return ecdsa_sign(context, out, NULL, digest, digest_len, seckey, NULL, NULL);
 }
 
 int secp521r1_ecdsa_sign_recoverable_sha512(secp521r1_ecdsa_signature *out, int *recovery_id,
@@ -785,7 +811,7 @@ int secp521r1_ecdsa_sign_recoverable_digest_with_context(const secp521r1_context
         }
         return 0;
     }
-    return ecdsa_sign(context, out, recovery_id, digest, digest_len, seckey);
+    return ecdsa_sign(context, out, recovery_id, digest, digest_len, seckey, NULL, NULL);
 }
 
 static int point_x_matches(const point *p, const uint8_t encoded[FE_BYTES]) {

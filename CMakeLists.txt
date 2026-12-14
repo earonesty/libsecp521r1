@@ -150,13 +150,8 @@ if(BUILD_TESTING)
     add_executable(test_ecdsa tests/ecdsa.c)
     target_link_libraries(test_ecdsa PRIVATE secp521r1 OpenSSL::Crypto)
     add_test(NAME secp521r1.ecdsa COMMAND test_ecdsa)
-    # Substitute a nonce source in a test executable built from the signing
-    # implementation. The installed library always uses its own generator.
-    add_executable(test_sign_retry tests/sign_retry.c src/secp521r1.c src/context.c)
-    target_include_directories(test_sign_retry PRIVATE include "${CMAKE_CURRENT_BINARY_DIR}/include")
-    target_compile_definitions(test_sign_retry PRIVATE
-        SECP521R1_STATIC_DEFINE rfc6979_nonce_generate=test_nonce_generate)
-    target_link_libraries(test_sign_retry PRIVATE secp521r1_arithmetic secp521r1_group OpenSSL::Crypto)
+    add_executable(test_sign_retry tests/sign_retry.c)
+    target_link_libraries(test_sign_retry PRIVATE secp521r1 OpenSSL::Crypto)
     add_test(NAME secp521r1.sign_retry COMMAND test_sign_retry)
     add_executable(test_wycheproof_ecdh tests/wycheproof_ecdh.c)
     target_link_libraries(test_wycheproof_ecdh PRIVATE secp521r1)
@@ -179,7 +174,7 @@ if(BUILD_TESTING)
     endif()
 
     if(SECP521R1_TIMING_TESTS)
-        foreach(operation IN ITEMS keygen sign ecdh ecdh-derive keypair-tweak)
+        foreach(operation IN ITEMS keygen sign sign-nonce ecdh ecdh-derive keypair-tweak)
             foreach(mode IN ITEMS blinded unblinded)
                 add_test(NAME secp521r1.timing_${operation}_${mode}
                     COMMAND timing_samples ${operation} ${mode} 64 521)

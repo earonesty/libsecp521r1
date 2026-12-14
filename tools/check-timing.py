@@ -11,7 +11,7 @@ import subprocess
 
 THRESHOLD = 5.0
 QUANTILES = (100, 99, 95, 90)
-OPERATIONS = ("keygen", "sign", "ecdh", "ecdh-derive", "keypair-tweak")
+OPERATIONS = ("keygen", "sign", "sign-nonce", "ecdh", "ecdh-derive", "keypair-tweak")
 METADATA = ("operation", "context", "backend", "compiler", "config", "seed", "clock", "ticks_per_second")
 
 

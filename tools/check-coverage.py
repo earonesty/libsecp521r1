@@ -30,20 +30,7 @@ def production_notes(build):
         yield from notes
 
 
-def retry_counts(build, directory, source):
-    notes = build / "CMakeFiles/test_sign_retry.dir/src/secp521r1.c.gcno"
-    report, = (f for f in gcov_files(notes, directory) if Path(f["file"]) == source)
-    source_lines = source.read_text(encoding="utf-8").splitlines()
-    return {
-        line["line_number"]: line["branches"]
-        for line in report["lines"]
-        if source_lines[line["line_number"] - 1].strip() == "if (disclose_retry_result(success)) {"
-    }
-
-
 def check_coverage(build, directory, sources):
-    signing_source = sources / "secp521r1.c"
-    retries = retry_counts(build, directory, signing_source)
     lines = branches = 0
     uncovered = []
     for notes in production_notes(build):
@@ -60,16 +47,7 @@ def check_coverage(build, directory, sources):
                 lines += 1
                 if line["count"] == 0:
                     uncovered.append(f"{location}: line")
-                outcomes = line["branches"]
-                if path == signing_source and number in retries:
-                    # The special test compiles the same decisions with an injected nonce.
-                    # Require it to take every outcome on each of those lines.
-                    observed = retries[number]
-                    if len(outcomes) != len(observed) or any(not branch["count"] for branch in observed):
-                        uncovered.append(f"{location}: ECDSA nonce retry")
-                    else:
-                        outcomes = observed
-                for index, branch in enumerate(outcomes):
+                for index, branch in enumerate(line["branches"]):
                     branches += 1
                     if branch["count"] == 0:
                         uncovered.append(f"{location}: branch outcome {index + 1}")

@@ -27,6 +27,16 @@ static void expected_hex(uint8_t *out, size_t length, const char *hex) {
     BN_free(number);
 }
 
+static int supply_vector_nonce(uint8_t nonce[SECP521R1_SECKEY_BYTES],
+                               const uint8_t message[SECP521R1_SECKEY_BYTES],
+                               const uint8_t key[SECP521R1_SECKEY_BYTES], unsigned int attempt, void *data) {
+    (void)message;
+    (void)key;
+    CHECK(attempt == 0);
+    memcpy(nonce, data, SECP521R1_SECKEY_BYTES);
+    return 1;
+}
+
 static void openssl_verify(const secp521r1_pubkey *key, const uint8_t *digest,
                             size_t digest_len, const EVP_MD *md, const uint8_t *compact) {
     char curve[] = "secp521r1";
@@ -76,7 +86,7 @@ static void openssl_verify(const secp521r1_pubkey *key, const uint8_t *digest,
 }
 
 static void check_vectors(const EC_GROUP *group) {
-    uint8_t key[SECP521R1_SECKEY_BYTES], digest[SECP521R1_SHA512_BYTES];
+    uint8_t key[SECP521R1_SECKEY_BYTES], digest[SECP521R1_SHA512_BYTES], nonce[SECP521R1_SECKEY_BYTES];
     uint8_t expected[SECP521R1_COMPACT_SIGNATURE_BYTES], actual[SECP521R1_COMPACT_SIGNATURE_BYTES];
     const unsigned half = SECP521R1_SECKEY_BYTES;
     secp521r1_ecdsa_signature signed_msg, canonical, original, again;
@@ -123,6 +133,12 @@ static void check_vectors(const EC_GROUP *group) {
         CHECK(memcmp(&signed_msg, &again, sizeof(again)) == 0);
         CHECK(memcmp(&signed_msg, &canonical, sizeof(canonical)) == 0);
         CHECK(secp521r1_ecdsa_verify_sha512(&signed_msg, digest, &public_key));
+        CHECK(BN_bn2binpad(k, nonce, sizeof(nonce)) == sizeof(nonce));
+        CHECK(secp521r1_ecdsa_sign_digest_with_nonce(NULL, &again, &recovery_id, digest, sizeof(digest),
+                                                     key, supply_vector_nonce, nonce));
+        CHECK(recovery_id == (expected_id ^ (i != 0)));
+        CHECK(secp521r1_ecdsa_signature_serialize_compact(actual, &again));
+        CHECK(memcmp(actual, expected, sizeof(expected)) == 0);
         openssl_verify(&public_key, digest, sizeof(digest), EVP_sha512(), actual);
         digest[0] ^= 1;
         CHECK(!secp521r1_ecdsa_verify_sha512(&signed_msg, digest, &public_key));

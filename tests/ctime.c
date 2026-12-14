@@ -113,11 +113,19 @@ static int check_secret_window_boundary(uint8_t key_byte) {
     return 1;
 }
 
+static int test_nonce(uint8_t nonce[SCALAR_BYTES], const uint8_t message[SCALAR_BYTES],
+                       const uint8_t key[SCALAR_BYTES], unsigned int attempt, void *data) {
+    (void)message;
+    memcpy(nonce, attempt == 0 ? data : key, SCALAR_BYTES);
+    return 1;
+}
+
 static int check_api(uint8_t key_byte) {
     uint8_t key[SECP521R1_SECKEY_BYTES] = {0}, tweak[SECP521R1_SECKEY_BYTES] = {0};
     uint8_t secret[SECP521R1_ECDH_BYTES];
     uint8_t digest[SECP521R1_SHA512_BYTES] = {3};
     uint8_t wide_digest[SECP521R1_SECKEY_BYTES];
+    uint8_t invalid_nonce[SCALAR_BYTES] = {0};
     secp521r1_pubkey peer, generated;
     secp521r1_keypair keypair;
     secp521r1_ecdsa_signature signature;
@@ -129,7 +137,8 @@ static int check_api(uint8_t key_byte) {
     }
     key[sizeof(key) - 1] = key_byte;
     memset(wide_digest, 0xff, sizeof(wide_digest));
-    if (!mark_secret(key, sizeof(key)) || !mark_secret(tweak, sizeof(tweak))) {
+    if (!mark_secret(key, sizeof(key)) || !mark_secret(tweak, sizeof(tweak)) ||
+        !mark_secret(invalid_nonce, sizeof(invalid_nonce))) {
         return 0;
     }
     (void)secp521r1_ec_seckey_verify(key);
@@ -139,6 +148,8 @@ static int check_api(uint8_t key_byte) {
     (void)secp521r1_ecdsa_sign_sha512(&signature, digest, key);
     (void)secp521r1_ecdsa_sign_digest(&signature, wide_digest, sizeof(wide_digest), key);
     (void)secp521r1_ecdsa_sign_recoverable_sha512(&signature, &recovery_id, digest, key);
+    (void)secp521r1_ecdsa_sign_digest_with_nonce(NULL, &signature, &recovery_id,
+                                                 wide_digest, sizeof(wide_digest), key, test_nonce, invalid_nonce);
     (void)secp521r1_keypair_create(&keypair, key);
     (void)secp521r1_keypair_xonly_tweak_add(&keypair, tweak);
     (void)secp521r1_keypair_sec(secret, &keypair);

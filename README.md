@@ -9,9 +9,10 @@ The current public C API covers private-key validation and tweaks, public-key
 creation, combination and tweaks, compressed and uncompressed SEC 1 encoding,
 raw SEC 1 ECDH, ECDH with a protocol-supplied derivation callback, and
 ECDSA signing, verification, and recovery for precomputed digests.
-ECDSA derives deterministic nonces with HMAC-SHA-512 and uses compact
-or strict DER encoding with low-S signatures. Recoverable signatures carry a separate
-recovery identifier. See the [public header](include/secp521r1.h) for input
+ECDSA uses HMAC-SHA-512 for deterministic nonces by default and accepts a
+caller-supplied nonce function for protocols that need one. Signatures use
+compact or strict DER encoding and low-S normalization. Recoverable
+signatures carry a separate recovery identifier. See the [public header](include/secp521r1.h) for input
 lengths and failure behavior. Release verification is pending and the
 development API may change.
 
