@@ -18,6 +18,21 @@ verified increment to GitHub and check the hosted CI result.
 | Performance | `src/bench*.c`, generated precomputation tables | Compare key generation, signing, verification, ECDH and inner operations. Record compiler, flags, machine, iterations and variability. Use same-curve controls, including OpenSSL P-521 and the unoptimized project baseline, to measure speedups. Keep secp256k1 results as engineering context. |
 | Build, CI and documentation | `CMakeLists.txt`, `ci/`, `.github/workflows/`, `include/`, `examples/`, `SECURITY.md` | Run the same entry points locally and in CI. Cover GCC and Clang across releases, sanitizer and side-channel jobs, portable and optimized backends, multiple architectures, shared and static install consumers, and working examples. Document build, API, public encodings, implementation assumptions and security reporting. |
 
+## Applicability of upstream modules
+
+The core, preallocated contexts, ECDH, and ECDSA recovery have P-521
+counterparts. The upstream extrakeys module's even-Y representative,
+key pairs, and additive tweaks also have curve-independent definitions.
+Their P-521 equivalents require a 66-byte field encoding and are tracked
+under core and optional modules above.
+
+| Upstream module | Curve or protocol dependency | P-521 work |
+| --- | --- | --- |
+| [Schnorr signatures][bip340] | BIP 340 uses secp256k1 points and scalars, 32-byte x coordinates, and tagged SHA-256 for nonce and challenge derivation. | An interoperable Schnorr suite would need P-521 encodings, domain separation, scalar derivation rules, and independently generated vectors. Changing the curve while retaining a 256-bit nonce derivation would restrict nonce support to a subset of the P-521 scalar space. |
+| [MuSig2][bip327] | BIP 327 produces BIP 340 signatures and defines key aggregation, a pair of public nonces per signer, and session rules over secp256k1. Its specification warns that adapting it to other curves may be insecure. | A P-521 multisignature module needs a reviewed ciphersuite and test vectors for transcripts, signer state, nonce handling, and failure modes. |
+| [ElligatorSwift][bip324] | The BIP 324 map and inverse use the secp256k1 curve equation and field, and transport sends two 32-byte components. | A P-521 point encoding with similar distribution needs a curve-specific construction, proofs of the encoding properties, and a wire protocol. |
+| [Silent Payments][bip352] | BIP 352 derives shared secrets from eligible Bitcoin transaction inputs and derives outputs spendable through secp256k1 Taproot keys. | The P-521 library provides point operations and raw ECDH for other protocols. A payment protocol using P-521 would require its own transaction and address specification. |
+
 ## Run the upstream reference
 
 Create a clean checkout of the upstream tag, then configure, test, and benchmark
@@ -308,7 +323,7 @@ the signature against a direct run and checks verification, recovery,
 and the recovery ID on the randomized-context path.
 
 The test compiles the library signing source with a substituted nonce
-generator. The regular coverage report measures the installed build.
+generator. The regular coverage report collects counters from the library target.
 To inspect branch counts from the retry test in a GCC coverage build,
 run the following after CTest and inspect both
 `disclose_retry_result(success)` conditions in the generated report.
@@ -346,6 +361,10 @@ covers tainted seeds and private keys, and integration tests verify that
 outputs match across contexts, reseeding, resets, and context-free calls.
 
 [upstream]: https://github.com/bitcoin-core/secp256k1/tree/6e2c8bc4ecdc6e71dbe7a368f360d8d453ce435d
+[bip340]: https://bips.dev/340/
+[bip327]: https://bips.dev/327/
+[bip324]: https://bips.dev/324/#elligatorswift-encoding-of-curve-x-coordinates
+[bip352]: https://bips.dev/352/
 [curve]: https://csrc.nist.gov/pubs/sp/800/186/final
 [folding]: https://nvlpubs.nist.gov/nistpubs/SpecialPublications/NIST.SP.800-186.pdf#page=65
 [ecdsa]: https://csrc.nist.gov/pubs/fips/186-5/final
