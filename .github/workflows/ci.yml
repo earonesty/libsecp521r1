@@ -32,7 +32,8 @@ jobs:
             name: Clang sanitizers
             cc: clang
             config: Debug
-            cflags: -Werror -fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer
+            cflags: -Werror
+            fuzz: 'ON'
           - check: gcc-coverage
             name: GCC coverage
             cc: gcc
@@ -56,6 +57,7 @@ jobs:
       - run: >-
           cmake -S . -B build -DCMAKE_BUILD_TYPE=${{ matrix.config }}
           -DSECP521R1_CTIME_TESTS=${{ matrix.ctime || 'OFF' }}
+          -DSECP521R1_FUZZ_TESTS=${{ matrix.fuzz || 'OFF' }}
           -DBUILD_SHARED_LIBS=${{ matrix.shared || 'OFF' }}
           -DSECP521R1_FIELD_BACKEND=${{ matrix.backend }}
           -DSECP521R1_BENCHMARKS=ON

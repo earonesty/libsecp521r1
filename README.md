@@ -40,6 +40,19 @@ To also check whether the compiled arithmetic operations branch or address memor
 based on secret operands, install Valgrind with its development headers and add
 `-DSECP521R1_CTIME_TESTS=ON` to the CMake configuration command.
 
+With Clang, its libFuzzer and sanitizer runtimes, and Python 3, use a separate
+build directory to run the encoding fuzzer under AddressSanitizer and
+UndefinedBehaviorSanitizer.
+
+```sh
+CC=clang cmake -S . -B build-fuzz -DSECP521R1_FUZZ_TESTS=ON
+cmake --build build-fuzz --parallel
+ctest --test-dir build-fuzz -R fuzz_encodings --output-on-failure
+```
+
+For a longer run with the same starting corpus, use
+`python3 tools/fuzz-encodings.py build-fuzz/fuzz_encodings -seed=521 -max_total_time=300`.
+
 ## Install and link
 
 Use `-DBUILD_SHARED_LIBS=ON` for a shared library and

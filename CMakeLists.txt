@@ -9,9 +9,22 @@ include(CheckCSourceCompiles)
 option(BUILD_SHARED_LIBS "Build shared libraries" OFF)
 option(SECP521R1_CTIME_TESTS "Run secret-data checks under Valgrind Memcheck" OFF)
 option(SECP521R1_BENCHMARKS "Build standalone benchmarks" OFF)
+option(SECP521R1_FUZZ_TESTS "Build and run Clang libFuzzer tests with ASan and UBSan" OFF)
 set(CMAKE_C_STANDARD 99)
 set(CMAKE_C_STANDARD_REQUIRED ON)
 set(CMAKE_C_EXTENSIONS OFF)
+
+if(SECP521R1_FUZZ_TESTS)
+    if(NOT CMAKE_C_COMPILER_ID MATCHES "^(Clang|AppleClang)$" OR NOT BUILD_TESTING)
+        message(FATAL_ERROR "Fuzz tests require Clang with libFuzzer and BUILD_TESTING=ON")
+    endif()
+    if(SECP521R1_CTIME_TESTS)
+        message(FATAL_ERROR "Run ASan fuzz tests and Valgrind Memcheck in separate builds")
+    endif()
+    add_compile_options(-fsanitize=fuzzer-no-link,address,undefined
+        -fno-sanitize-recover=all -fno-omit-frame-pointer)
+    add_link_options(-fsanitize=address,undefined)
+endif()
 
 set(SECP521R1_FIELD_BACKEND "auto" CACHE STRING "Field arithmetic backend (auto, portable, or wide)")
 set_property(CACHE SECP521R1_FIELD_BACKEND PROPERTY STRINGS auto portable wide)
@@ -109,6 +122,16 @@ if(BUILD_TESTING)
         add_test(NAME secp521r1.wycheproof_ecdsa_${encoding} COMMAND test_wycheproof_ecdsa ${encoding}
             "${CMAKE_CURRENT_SOURCE_DIR}/tests/vectors/wycheproof-p521-ecdsa-${encoding}.txt")
     endforeach()
+
+    if(SECP521R1_FUZZ_TESTS)
+        find_package(Python3 REQUIRED COMPONENTS Interpreter)
+        add_executable(fuzz_encodings tests/fuzz_encodings.c)
+        target_link_libraries(fuzz_encodings PRIVATE secp521r1)
+        target_link_options(fuzz_encodings PRIVATE -fsanitize=fuzzer)
+        add_test(NAME secp521r1.fuzz_encodings COMMAND "${Python3_EXECUTABLE}"
+            "${CMAKE_CURRENT_SOURCE_DIR}/tools/fuzz-encodings.py" $<TARGET_FILE:fuzz_encodings>
+            -seed=521 -runs=12000)
+    endif()
 
     if(SECP521R1_CTIME_TESTS)
         find_program(VALGRIND_EXECUTABLE valgrind REQUIRED)

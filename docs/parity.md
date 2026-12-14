@@ -270,6 +270,18 @@ and Clang 18 linked dynamically.
 | ECDSA verification | 1,965.5 | 1,487.0 | 1,746.2 | 1,286.7 |
 | Raw ECDH | 1,531.9 | 1,134.9 | 1,384.2 | 972.4 |
 
+## Encoding fuzz tests
+
+The pinned libsecp256k1 runs embedded Wycheproof cases against its public
+encoding APIs. P-521 runs its own pinned Wycheproof cases and also uses
+the public-key and signature encodings from those fixtures as libFuzzer seeds.
+The target checks byte-for-byte round trips for accepted SEC 1 public keys
+and DER and compact ECDSA signatures. It also checks conversion between
+formats and that normalizing an already normalized signature is idempotent.
+The Clang sanitizer jobs each run 12,000 inputs with a fixed seed, one
+job per field backend. AddressSanitizer and UndefinedBehaviorSanitizer
+instrument the library and the harness.
+
 ## Context blinding
 
 Caller-owned preallocated contexts implement seeded blinding for key
