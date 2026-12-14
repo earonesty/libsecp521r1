@@ -162,6 +162,64 @@ static void point_select(point *out, const point *a, const point *b, uint32_t ch
 
 enum { SECRET_POINT_WIDTH = 5, SECRET_POINT_ENTRIES = 1 << (SECRET_POINT_WIDTH - 1) };
 
+typedef struct {
+    fe x, y, z;
+} jacobian_point;
+
+static void jacobian_double(jacobian_point *p) {
+    fe delta, gamma, beta, alpha, sum, difference;
+
+    /* The a=-3 Jacobian doubling formula dbl-2001-b. With canonical
+     * field operations, use a multiply and add for Z' = 2*Y*Z. */
+    fe_square(&delta, &p->z);
+    fe_square(&gamma, &p->y);
+    fe_mul(&beta, &p->x, &gamma);
+    fe_add(&sum, &p->x, &delta);
+    fe_sub(&difference, &p->x, &delta);
+    fe_mul(&alpha, &sum, &difference);
+    fe_triple(&alpha, &alpha);
+    fe_mul(&p->z, &p->z, &p->y);
+    fe_add(&p->z, &p->z, &p->z);
+    fe_add(&beta, &beta, &beta);
+    fe_add(&beta, &beta, &beta);
+    fe_add(&sum, &beta, &beta);
+    fe_square(&p->x, &alpha);
+    fe_sub(&p->x, &p->x, &sum);
+    fe_sub(&difference, &beta, &p->x);
+    fe_mul(&p->y, &alpha, &difference);
+    fe_square(&gamma, &gamma);
+    fe_add(&gamma, &gamma, &gamma);
+    fe_add(&gamma, &gamma, &gamma);
+    fe_add(&gamma, &gamma, &gamma);
+    fe_sub(&p->y, &p->y, &gamma);
+}
+
+static void point_double_window(point *p) {
+    const uint32_t infinity = point_is_infinity(p);
+    jacobian_point q;
+    fe z_squared;
+    unsigned i;
+
+    /* (X:Y:Z) -> (XZ:YZ^2:Z), with a fixed-time substitution at
+     * infinity. Jacobian (1:1:0) doubles to itself. */
+    q.z = p->z;
+    fe_square(&z_squared, &q.z);
+    fe_mul(&q.x, &p->x, &q.z);
+    fe_mul(&q.y, &p->y, &z_squared);
+    fe_select(&q.x, &q.x, &point_infinity.y, infinity);
+    fe_select(&q.y, &q.y, &point_infinity.y, infinity);
+    for (i = 0; i < SECRET_POINT_WIDTH; ++i) {
+        jacobian_double(&q);
+    }
+    /* (X:Y:Z) -> (XZ:Y:Z^3) for the complete homogeneous addition. */
+    fe_mul(&p->x, &q.x, &q.z);
+    p->y = q.y;
+    fe_square(&z_squared, &q.z);
+    fe_mul(&p->z, &z_squared, &q.z);
+    secure_clear(&z_squared, sizeof(z_squared));
+    secure_clear(&q, sizeof(q));
+}
+
 static void point_select_table(point *out, const point table[SECRET_POINT_ENTRIES], uint32_t digit) {
     unsigned i;
 
@@ -213,9 +271,7 @@ static void point_mul_encoded(point *out, const point *p, const uint8_t *encoded
         if (row == windows) {
             acc = selected;
         } else {
-            for (i = 0; i < SECRET_POINT_WIDTH; ++i) {
-                point_double(&acc, &acc);
-            }
+            point_double_window(&acc);
             point_add(&acc, &acc, &selected);
         }
     }

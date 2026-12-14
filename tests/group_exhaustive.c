@@ -98,6 +98,9 @@ static void check_addition(const point subgroup[EXHAUSTIVE_ORDER]) {
 
             point_double(&result, &result);
             check_point(&result, &subgroup[(2 * i) % EXHAUSTIVE_ORDER]);
+            result = *left;
+            point_double_window(&result);
+            check_point(&result, &subgroup[(i << SECRET_POINT_WIDTH) % EXHAUSTIVE_ORDER]);
             point_negate(&result, left);
             check_point(&result, &subgroup[(EXHAUSTIVE_ORDER - i) % EXHAUSTIVE_ORDER]);
             for (j = 0; j < EXHAUSTIVE_ORDER; ++j) {

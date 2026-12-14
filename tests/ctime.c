@@ -90,6 +90,24 @@ static int check_group(uint8_t top_bit) {
     return 1;
 }
 
+static int check_secret_window_boundary(uint8_t key_byte) {
+    uint8_t encoded[SCALAR_BYTES] = {0};
+    uint8_t blind[SCALAR_BLIND_BYTES] = {[SCALAR_BLIND_BYTES - 1] = 1};
+    const fe scale = {{17}};
+    scalar k;
+    point result;
+
+    encoded[SCALAR_BYTES - 1] = key_byte;
+    if (!scalar_decode(&k, encoded)) {
+        return 0;
+    }
+    if (!mark_secret(&k, sizeof(k)) || !mark_secret(blind, sizeof(blind))) {
+        return 0;
+    }
+    point_mul_blinded(&result, &point_generator, &k, &scale, blind);
+    return 1;
+}
+
 static int check_api(uint8_t key_byte) {
     uint8_t key[SECP521R1_SECKEY_BYTES] = {0}, tweak[SECP521R1_SECKEY_BYTES] = {0};
     uint8_t secret[SECP521R1_ECDH_BYTES];
@@ -184,6 +202,8 @@ int main(void) {
             }
         }
     }
-    return check_group(0) && check_group(1) && check_api(0) && check_api(3) && check_context()
+    return check_group(0) && check_group(1)
+        && check_secret_window_boundary(45) && check_secret_window_boundary(46)
+        && check_api(0) && check_api(3) && check_context()
         ? EXIT_SUCCESS : EXIT_FAILURE;
 }

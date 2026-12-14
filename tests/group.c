@@ -182,6 +182,26 @@ static void check_joint(const EC_GROUP *group, const EC_POINT *base, const BIGNU
     compare(&p, group, expected, ctx);
 }
 
+static void check_blinded_window_boundary(const EC_GROUP *group, EC_POINT *expected, BN_CTX *ctx, BIGNUM *k) {
+    const uint8_t blind[SCALAR_BLIND_BYTES] = {[SCALAR_BLIND_BYTES - 1] = 1};
+    const fe scale = {{17}};
+    uint8_t encoded[SCALAR_BYTES] = {0};
+    scalar value;
+    unsigned i;
+
+    /* Blinding by n sends both scalars to the same signed-digit sum
+     * n+46 before the parity correction. Its last addition is 23P+23P. */
+    for (i = 45; i <= 46; ++i) {
+        point result = point_generator;
+
+        encoded[SCALAR_BYTES - 1] = (uint8_t)i;
+        CHECK(scalar_decode(&value, encoded) && BN_set_word(k, i));
+        CHECK(EC_POINT_mul(group, expected, k, NULL, NULL, ctx));
+        point_mul_blinded(&result, &result, &value, &scale, blind);
+        compare(&result, group, expected, ctx);
+    }
+}
+
 static void check_generator(const EC_GROUP *group, EC_POINT *expected, BN_CTX *ctx, BIGNUM *k) {
     point fast, portable;
     scalar value;
@@ -235,6 +255,7 @@ int main(void) {
     check_basic(group, expected, ctx);
     check_invalid();
     check_generator(group, expected, ctx, k);
+    check_blinded_window_boundary(group, expected, ctx, k);
     BN_zero(k);
     check_mul(group, EC_GROUP_get0_generator(group), k, expected, ctx);
     CHECK(BN_one(k));
