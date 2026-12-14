@@ -263,6 +263,9 @@ int main(void) {
     CHECK(BN_copy(k, EC_GROUP_get0_order(group)) != NULL && BN_sub_word(k, 1));
     check_mul(group, EC_GROUP_get0_generator(group), k, expected, ctx);
     check_joint(group, EC_GROUP_get0_generator(group), k, k, expected, ctx);
+    BN_zero(g);
+    check_joint(group, EC_GROUP_get0_generator(group), k, g, expected, ctx);
+    check_joint(group, EC_GROUP_get0_generator(group), g, g, expected, ctx);
     CHECK(EC_POINT_set_to_infinity(group, a));
     check_joint(group, a, k, k, expected, ctx);
     CHECK(BN_copy(k, BN_value_one()) != NULL && BN_lshift(k, k, 520));

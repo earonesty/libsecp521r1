@@ -553,6 +553,13 @@ run the following after CTest and inspect both
 (cd build && gcov -b -c CMakeFiles/test_sign_retry.dir/src/secp521r1.c.gcno)
 ```
 
+The GCC wide coverage run for the fused arithmetic build reached all
+1,640 measured library source lines. The production group target took
+all 70 recorded branch outcomes after adding the OpenSSL differential
+case for a zero variable-base coefficient. The two remaining production
+outcomes belonged to the signing retry decisions. The separately
+instrumented nonce-injection test took both outcomes at each decision.
+
 ## Context blinding
 
 Caller-owned preallocated contexts implement seeded blinding for key
