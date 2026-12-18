@@ -114,7 +114,9 @@ uint32_t fe_equal(const fe *a, const fe *b) {
 }
 
 void fe_select(fe *out, const fe *a, const fe *b, uint32_t flag) {
-    const uint64_t mask = (uint64_t)0 - flag;
+    /* Reload the expanded mask to keep inlining and LTO from turning
+     * the selection into a secret-dependent source address. */
+    const uint64_t mask = UINT64_C(0x100000001) * limbs_mask(flag);
     unsigned i;
 
     for (i = 0; i < WIDE_LIMBS; ++i) {

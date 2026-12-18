@@ -1,0 +1,99 @@
+name: Optimized release checks
+on:
+  pull_request:
+    paths:
+      - 'src/**'
+      - 'include/**'
+      - 'tests/**'
+      - 'CMakeLists.txt'
+      - '.github/workflows/release-evidence.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+
+jobs:
+  optimized:
+    strategy:
+      fail-fast: false
+      matrix:
+        compiler: [gcc, clang]
+        build:
+          - { name: portable, backend: portable, asm: 'OFF' }
+          - { name: wide, backend: wide, asm: 'OFF' }
+          - { name: native, backend: wide, asm: 'ON' }
+        lto: ['OFF', 'ON']
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    env:
+      CC: ${{ matrix.compiler }}
+      CFLAGS: -Werror
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install test dependencies
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends clang lld valgrind qemu-user libssl-dev
+      - name: Configure optimized build
+        run: |
+          linker=()
+          if [ "$CC" = clang ] && [ "${{ matrix.lto }}" = ON ]; then
+            linker=(-DCMAKE_EXE_LINKER_FLAGS=-fuse-ld=lld -DCMAKE_SHARED_LINKER_FLAGS=-fuse-ld=lld)
+          fi
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DSECP521R1_CTIME_TESTS=ON \
+            -DSECP521R1_FIELD_BACKEND=${{ matrix.build.backend }} -DSECP521R1_X86_64_ASM=${{ matrix.build.asm }} \
+            -DCMAKE_INTERPROCEDURAL_OPTIMIZATION=${{ matrix.lto }} -DCMAKE_EXPORT_COMPILE_COMMANDS=ON \
+            "${linker[@]}"
+          cmake --build build --parallel 2
+          cmake -S . -B build-production -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=ON \
+            -DSECP521R1_FIELD_BACKEND=${{ matrix.build.backend }} -DSECP521R1_X86_64_ASM=${{ matrix.build.asm }} \
+            -DCMAKE_INTERPROCEDURAL_OPTIMIZATION=${{ matrix.lto }} -DCMAKE_EXPORT_COMPILE_COMMANDS=ON \
+            "${linker[@]}"
+          cmake --build build-production --parallel 2
+      - name: Check optimized secret operations and differential tests
+        run: |
+          if [ "${{ matrix.build.name }}" = native ]; then
+            grep -qw bmi2 /proc/cpuinfo
+            grep -qw adx /proc/cpuinfo
+          fi
+          ctest --test-dir build-production --parallel 2 --output-on-failure
+          ctest --test-dir build -R '^secp521r1.ctime$' --output-on-failure
+          valgrind --tool=memcheck --quiet --error-exitcode=1 build-production/test_api
+          valgrind --tool=memcheck --quiet --error-exitcode=1 build-production/test_context
+      - name: Exercise production x86-64 dispatch with feature masks
+        if: matrix.build.name == 'native'
+        run: |
+          for cpu in max max,-adx max,-bmi2; do
+            for test in test_group test_api test_context test_ecdsa; do
+              qemu-x86_64 -cpu "$cpu" "build-production/$test"
+            done
+          done
+      - name: Preserve exact configuration and optimized disassembly for review
+        if: always()
+        run: |
+          mkdir -p evidence
+          {
+            git rev-parse HEAD
+            "$CC" --version
+            lscpu
+            valgrind --version
+          } > evidence/environment.txt
+          for directory in build build-production; do
+            mkdir -p "evidence/$directory"
+            for file in CMakeCache.txt compile_commands.json Testing/Temporary/LastTest.log; do
+              if [ -f "$directory/$file" ]; then
+                cp "$directory/$file" "evidence/$directory/"
+              fi
+            done
+            for file in test_context test_ctime test_ecdsa test_api libsecp521r1.so; do
+              if [ -f "$directory/$file" ]; then
+                objdump -d "$directory/$file" > "evidence/$directory/$file.disassembly.txt"
+                sha256sum "$directory/$file" >> evidence/sha256.txt
+              fi
+            done
+          done
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always()
+        with:
+          name: optimized-${{ matrix.compiler }}-${{ matrix.build.name }}-lto-${{ matrix.lto }}-attempt-${{ github.run_attempt }}
+          path: evidence/
+          retention-days: 30

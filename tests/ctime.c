@@ -8,6 +8,9 @@
 #include <stdlib.h>
 #include <string.h>
 #include <valgrind/memcheck.h>
+#ifdef SECP521R1_CTIME_NATIVE_BUILD
+#include <cpuid.h>
+#endif
 
 static int mark_secret(void *data, size_t length) {
     uint32_t mask;
@@ -213,6 +216,16 @@ int main(void) {
     uint8_t scalars[4][SCALAR_BYTES] = {{0}};
     unsigned i, j;
 
+#ifdef SECP521R1_CTIME_NATIVE_BUILD
+    /* Valgrind may hide CPU features; record which point dispatch path
+     * these annotation checks can actually reach. */
+    {
+        unsigned eax, ebx, ecx, edx;
+        const int available = __get_cpuid_count(7, 0, &eax, &ebx, &ecx, &edx);
+        printf("Memcheck CPU dispatch: BMI2=%d ADX=%d\n",
+               available && (ebx & bit_BMI2) != 0, available && (ebx & bit_ADX) != 0);
+    }
+#endif
     for (i = 0; i < sizeof(values) / sizeof(values[0]); ++i) {
         for (j = 0; j < sizeof(values) / sizeof(values[0]); ++j) {
             if (!check_field(values[i], values[j])) {
