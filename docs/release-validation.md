@@ -15,8 +15,9 @@ and manually triggered campaign for each of the portable C, wide C, and
 wide x86-64 assembly builds. Each independently cached target corpus is
 replayed before two five-minute campaigns with separate seeds. The cache
 is updated only after success; logs, corpus, and any crash inputs are
-available as run artifacts. The workflow reports libFuzzer's initial and
-final coverage counters and corpus growth. Cache eviction starts a fresh
+available as run artifacts, with the workflow attempt in each artifact name.
+The workflow reports libFuzzer's initial and final coverage counters and
+corpus growth. Cache eviction starts a fresh
 corpus from the checked-in test vectors and operation seeds.
 
 The operations harness checks public-key derivation, ECDH and signatures

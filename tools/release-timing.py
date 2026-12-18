@@ -17,7 +17,9 @@ def main():
     parser.add_argument("--build", type=Path, required=True, help="CMake build directory for the collector")
     args = parser.parse_args()
     seeds = args.seed or [521, 602, 713]
-    if len(set(seeds)) < 2 or args.samples < 64 or any(not 0 < seed < 2**32 for seed in seeds):
+    if len(set(seeds)) != len(seeds):
+        parser.error("seeds must be distinct")
+    if len(seeds) < 2 or args.samples < 64 or any(not 0 < seed < 2**32 for seed in seeds):
         parser.error("use at least two distinct nonzero 32-bit seeds and 64 or more samples")
     collector = args.collector.resolve()
     driver = Path(__file__).with_name("check-timing.py").resolve()

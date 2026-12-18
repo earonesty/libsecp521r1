@@ -48,7 +48,9 @@ def run(binary, corpus, seeds, arguments):
 
 
 def main():
-    parser = argparse.ArgumentParser(description=__doc__)
+    # Single-dash options belong to libFuzzer, including -help=1.
+    parser = argparse.ArgumentParser(description=__doc__, add_help=False)
+    parser.add_argument("--help", action="help", help="show this help message and exit")
     parser.add_argument("binary", type=Path)
     parser.add_argument("--operations", action="store_true")
     parser.add_argument("--corpus", type=Path, help="reuse and grow this corpus across runs")
@@ -56,8 +58,11 @@ def main():
     target = "operations" if args.operations else "encodings"
     seeds = list(operation_seeds() if args.operations else encoding_seeds())
     regressions = Path(__file__).resolve().parents[1] / "tests" / "fuzz-regressions" / target
-    if regressions.is_dir():
-        seeds.extend(path.read_bytes() for path in regressions.iterdir() if path.is_file())
+    try:
+        regression_files = list(regressions.iterdir())
+    except FileNotFoundError:
+        regression_files = []
+    seeds.extend(path.read_bytes() for path in regression_files if path.is_file())
     if args.corpus is not None:
         return run(args.binary, args.corpus, seeds, arguments)
     with tempfile.TemporaryDirectory(prefix="secp521r1-fuzz-") as corpus:
