@@ -1,5 +1,6 @@
-"""Run a P-521 fuzzer with a reproducible temporary corpus."""
+"""Run a P-521 fuzzer with reproducible seeds and an optional persistent corpus."""
 
+import argparse
 import hashlib
 from pathlib import Path
 import subprocess
@@ -31,7 +32,7 @@ def operation_seeds():
     oversized = bytes([255]) * 66
     digest = bytes(range(96))
     for mode in range(4):
-        for flags in (0, 16, 32, 48, 64, 80):
+        for flags in (0, 16, 32, 48, 64, 80, 144, 208):
             yield bytes([mode | flags]) + one + other + digest
         yield bytes([mode | 16]) + zero + other + digest
         yield bytes([mode | 24]) + oversized + other + digest
@@ -39,18 +40,28 @@ def operation_seeds():
         yield bytes([mode | 16]) + one + zero + digest
 
 
+def run(binary, corpus, seeds, arguments):
+    corpus.mkdir(parents=True, exist_ok=True)
+    for seed in sorted(set(seeds)):
+        (corpus / hashlib.sha256(seed).hexdigest()).write_bytes(seed)
+    return subprocess.call([str(binary.resolve()), *arguments, str(corpus.resolve())])
+
+
 def main():
-    binary = str(Path(sys.argv[1]).resolve())
-    arguments = sys.argv[2:]
-    if arguments[:1] == ["--operations"]:
-        seeds = operation_seeds()
-        arguments = arguments[1:]
-    else:
-        seeds = encoding_seeds()
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("binary", type=Path)
+    parser.add_argument("--operations", action="store_true")
+    parser.add_argument("--corpus", type=Path, help="reuse and grow this corpus across runs")
+    args, arguments = parser.parse_known_args()
+    target = "operations" if args.operations else "encodings"
+    seeds = list(operation_seeds() if args.operations else encoding_seeds())
+    regressions = Path(__file__).resolve().parents[1] / "tests" / "fuzz-regressions" / target
+    if regressions.is_dir():
+        seeds.extend(path.read_bytes() for path in regressions.iterdir() if path.is_file())
+    if args.corpus is not None:
+        return run(args.binary, args.corpus, seeds, arguments)
     with tempfile.TemporaryDirectory(prefix="secp521r1-fuzz-") as corpus:
-        for seed in sorted(set(seeds)):
-            (Path(corpus) / hashlib.sha256(seed).hexdigest()).write_bytes(seed)
-        return subprocess.call([binary, *arguments, corpus])
+        return run(args.binary, Path(corpus), seeds, arguments)
 
 
 if __name__ == "__main__":
