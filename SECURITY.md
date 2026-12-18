@@ -38,3 +38,35 @@ The optimized Memcheck tests exercise secret-dependent control flow and
 memory access. The [timing check](docs/parity.md#statistical-timing) measures
 selected operations on a specific machine and build. Power and
 electromagnetic measurements remain pending.
+
+## Release threat model and evidence
+
+The software threat model treats observations of execution time and
+secret-dependent branches or memory addresses (including table and cache
+access patterns) as relevant to an attacker who can provide public inputs
+or observe the host. Secret inputs include private scalars, secret tweaks,
+nonce candidates, context seeds and derived blinding values, and the ECDH
+shared point. Treat caller inputs and outputs as confidential whenever the
+protocol requires it. The API intentionally releases operation return
+codes, public keys and signatures, recovery identifiers, configured lengths,
+encoding choices, context mode, and CPU dispatch decisions. Signing releases
+its exceptional retry decision and callback status. Callback invocation
+does not release the candidate nonce, private key, or shared coordinates;
+the application must keep their processing confidential.
+
+The library clears secret-bearing temporary objects at their lifetime
+boundaries and explicitly clears context storage and keypairs on destroy
+and clear. Optimized code inspection must establish that critical clearing
+stores survive compilation. These checks cannot establish erasure of
+registers, compiler-generated spills, caller copies, OS snapshots, or other
+copies beyond the buffers addressed by the implementation. Cache effects
+and timing are investigated by dataflow checks and statistical screening;
+these tests do not establish resistance against all microarchitectural
+observations. Physical power, electromagnetic, and fault-injection
+resistance have not been demonstrated.
+
+Before tagging a release, follow the evidence procedure in
+[release validation](docs/release-validation.md), including investigation
+of timing signals, inspection of optimized clearing, and independent
+review of the secret-processing paths. Record the scope and disposition
+of the review.

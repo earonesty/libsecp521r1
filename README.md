@@ -8,6 +8,8 @@ operations through a C99 API. The library builds and runs without OpenSSL.
 
 From a checkout, build and install with CMake 3.22 or newer and a C99
 compiler. Add `-DBUILD_SHARED_LIBS=ON` for a shared library.
+The project is [MIT licensed](LICENSE). See the [release contract](docs/releases.md)
+and [changelog](CHANGELOG.md) for versioning and compatibility.
 
 ```sh
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF
