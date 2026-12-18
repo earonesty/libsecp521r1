@@ -12,7 +12,9 @@ Copyright (c) 2013, 2014 Pieter Wuille (src/util.h)
 Copyright (c) 2020 Peter Dettman (src/modinv32_impl.h, src/modinv64_impl.h)
 Copyright (c) 2013, 2014, 2017 Pieter Wuille, Andrew Poelstra, Jonas Nick
     (src/ecmult_impl.h)
+Copyright (c) 2015, 2022 Pieter Wuille, Andrew Poelstra (src/ecmult_const_impl.h)
 Copyright (c) Pieter Wuille, Gregory Maxwell, Peter Dettman (src/ecmult_gen_impl.h)
+Copyright (c) 2013, 2014, 2015 Pieter Wuille, Gregory Maxwell (src/tests.c)
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal
