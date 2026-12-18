@@ -21,6 +21,11 @@ CMake target `secp521r1::secp521r1`. The installation also provides the
 
 ## Use the API
 
+Start with the [secure integration guide](docs/integration.md) and its
+[randomized-context example](examples/secure.c). The
+[compatibility guide](docs/compatibility.md) describes P-521 and protocol
+encoding conventions and differences from libsecp256k1.
+
 - [Public-key example](examples/pubkey.c) creates a key and serializes it in compressed SEC 1 format. The API also supports uncompressed keys, comparison, sorting, combination, and public and private key tweaks.
 - [ECDH example](examples/ecdh.c) exchanges compressed public keys and checks the shared x coordinate against a known answer. Pass the raw output through your authenticated protocol's key derivation function, or supply one as a callback.
 - [ECDSA example](examples/ecdsa.c) signs a precomputed SHA-512 digest, round-trips the DER signature, and verifies it. The API supports compact and strict DER encodings, low-S normalization, and public-key recovery. Signing defaults to deterministic HMAC-SHA-512 nonces and accepts a nonce callback.
