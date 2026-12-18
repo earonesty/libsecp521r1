@@ -1,0 +1,41 @@
+name: Assembly proof inputs
+on:
+  push:
+  pull_request:
+permissions:
+  contents: read
+
+jobs:
+  check:
+    name: ${{ matrix.cc }} x86-64 proof inputs
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        cc: [gcc, clang]
+    env:
+      CC: ${{ matrix.cc }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install ELF reader
+        run: |
+          if ! /usr/bin/python3 -c 'import elftools'; then
+            sudo apt-get update -q
+            sudo apt-get install -y --no-install-recommends python3-pyelftools
+          fi
+      - name: Build and check static and shared libraries
+        run: |
+          for shared in OFF ON; do
+            build="build-$shared"
+            cmake -S . -B "$build" -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF \
+              -DSECP521R1_FIELD_BACKEND=wide -DSECP521R1_X86_64_ASM=ON -DBUILD_SHARED_LIBS="$shared"
+            cmake --build "$build" --parallel
+            if [ "$shared" = ON ]; then
+              library="$build/libsecp521r1.so"
+            else
+              library="$build/libsecp521r1.a"
+            fi
+            /usr/bin/python3 tools/check-assembly-proof.py "$library"
+          done

@@ -472,6 +472,12 @@ static uint32_t secret_point_index(const uint8_t *encoded, unsigned length, unsi
 #include "x86_64/group_native.inc"
 #endif
 
+#ifndef SECP521R1_TEST_EXHAUSTIVE
+static unsigned secret_point_checked_windows(unsigned bits) {
+    return (bits - 520u + SECRET_POINT_WIDTH - 1) / SECRET_POINT_WIDTH;
+}
+#endif
+
 static void point_mul_encoded(point *out, const point *p, const uint8_t *encoded, unsigned length) {
     /* Both scalar encodings use one bit of the first byte. */
     const unsigned bits = 8u * length - 7u;
@@ -485,7 +491,7 @@ static void point_mul_encoded(point *out, const point *p, const uint8_t *encoded
     const fe *zinv = NULL;
 #else
     const fe *zinv = &inverse_z;
-    const unsigned checked_windows = (bits - 520u + SECRET_POINT_WIDTH - 1) / SECRET_POINT_WIDTH;
+    const unsigned checked_windows = secret_point_checked_windows(bits);
 #endif
     unsigned row = windows;
 #ifdef SECP521R1_X86_64_ASM
