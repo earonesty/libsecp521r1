@@ -85,6 +85,36 @@ def c_tokens(source):
     return C_TOKEN.findall(source)
 
 
+def declaration_tokens(source):
+    # Keep logical directive lines separate. In C, vertical tab and form
+    # feed are whitespace inside a line, not newline characters. Blank
+    # directives in the token stream while preserving source offsets.
+    lines = source.split('\n')
+    directives = []
+    code = []
+    for line in lines:
+        if line.lstrip(' \t\v\f\r').startswith('#'):
+            directives.append(c_tokens(line))
+            code.append(' ' * len(line))
+        else:
+            code.append(line)
+
+    matches = list(C_TOKEN.finditer('\n'.join(code)))
+    starts = []
+    depth = 0
+    for i, match in enumerate(matches):
+        token = match[0]
+        if depth == 0 and (i == 0 or matches[i - 1][0] in (';', '}')):
+            starts.append(i)
+        if token == '{':
+            depth += 1
+        elif token == '}':
+            depth -= 1
+            require(depth >= 0, "unbalanced declaration braces")
+    require(depth == 0, "unbalanced declaration braces")
+    return matches, starts, directives
+
+
 @dataclass(frozen=True)
 class Term:
     left: int
@@ -573,39 +603,38 @@ def check_constants(sources):
     }
     for filename, declarations in definitions.items():
         source = strip_comments(sources[filename])
-        matches = list(C_TOKEN.finditer(source))
+        matches, starts, directives = declaration_tokens(source)
         tokens = [match[0] for match in matches]
-        line_starts = [
-            i for i, match in enumerate(matches)
-            if not source[source.rfind('\n', 0, match.start()) + 1:match.start()].strip()
-        ]
-        directives = [c_tokens(line) for line in source.splitlines() if line.lstrip().startswith('#')]
         for declaration in declarations:
             expected = c_tokens(declaration)
             if declaration.startswith('#'):
                 count = directives.count(expected)
             else:
-                count = sum(tokens[i:i + len(expected)] == expected for i in line_starts)
+                count = sum(tokens[i:i + len(expected)] == expected for i in starts)
             require(count == 1, f"{filename}: modeled dimension or type changed ({declaration})")
 
 
 def function_source(source, name):
     """Extract complete function definitions with balanced braces."""
     source = strip_comments(source)
-    pattern = re.compile(r'^\s*(?:[A-Za-z_]\w*\s+)+' + name + r'\s*\([^;{}]*\)\s*\{', re.M)
+    pattern = re.compile(r'(?:[A-Za-z_]\w*\s+)+' + name + r'\s*\([^;{}]*\)\s*\{')
+    matches, starts, _ = declaration_tokens(source)
     bodies = []
-    for match in pattern.finditer(source):
-        start = match.end() - 1
-        level = 1
-        end = start + 1
-        while level and end < len(source):
-            if source[end] == '{':
+    for i in starts:
+        signature = pattern.match(source, matches[i].start())
+        if signature is None:
+            continue
+        level = 0
+        for token in matches[i:]:
+            if token.start() < signature.end() - 1:
+                continue
+            if token[0] == '{':
                 level += 1
-            elif source[end] == '}':
+            elif token[0] == '}':
                 level -= 1
-            end += 1
-        require(level == 0, f"unbalanced function {name}")
-        bodies.append(source[match.start():end])
+                if level == 0:
+                    bodies.append(source[signature.start():token.end()])
+                    break
     require(len(bodies) == 1, f"expected one function named {name}")
     # Keep token boundaries, so whitespace/comments are ignored while e.g.
     # two separate '+' tokens cannot become the increment operator.
