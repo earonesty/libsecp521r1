@@ -268,6 +268,8 @@ if(BUILD_TESTING)
         endforeach()
         add_test(NAME secp521r1.timing_analysis COMMAND "${Python3_EXECUTABLE}"
             "${CMAKE_CURRENT_SOURCE_DIR}/tests/timing_analysis.py")
+        add_test(NAME secp521r1.timing_release COMMAND "${Python3_EXECUTABLE}"
+            "${CMAKE_CURRENT_SOURCE_DIR}/tests/timing_release.py")
     endif()
 
     if(SECP521R1_CTIME_TESTS)
@@ -284,5 +286,29 @@ if(BUILD_TESTING)
         add_test(NAME secp521r1.ctime COMMAND "${VALGRIND_EXECUTABLE}"
             --tool=memcheck --quiet --track-origins=yes --error-exitcode=1
             $<TARGET_FILE:test_ctime>)
+        if(x86_64_asm)
+            target_compile_definitions(test_native_guards PRIVATE SECP521R1_CTIME_NATIVE_GUARDS)
+            target_include_directories(test_native_guards SYSTEM PRIVATE "${VALGRIND_INCLUDE_DIR}")
+            set(native_ctime_launcher sh "${CMAKE_CURRENT_SOURCE_DIR}/tests/run-native-ctime.sh"
+                $<TARGET_FILE:test_native_guards> "${VALGRIND_EXECUTABLE}"
+                --tool=memcheck --quiet --track-origins=yes --error-exitcode=1)
+            add_test(NAME secp521r1.ctime_native_guards COMMAND ${native_ctime_launcher}
+                $<TARGET_FILE:test_native_guards> --secret-native)
+            set_tests_properties(secp521r1.ctime_native_guards PROPERTIES SKIP_RETURN_CODE 77)
+
+            if(NOT BUILD_SHARED_LIBS)
+                # Link a test-only group translation unit which overrides CPUID
+                # inside the test executable; the production archive is unchanged.
+                add_executable(test_ctime_native tests/ctime.c tests/ctime_native_group.c)
+                target_compile_definitions(test_ctime_native PRIVATE SECP521R1_CTIME_NATIVE_BUILD
+                    SECP521R1_CTIME_FORCE_NATIVE SECP521R1_X86_64_ASM)
+                target_include_directories(test_ctime_native PRIVATE src)
+                target_include_directories(test_ctime_native SYSTEM PRIVATE "${VALGRIND_INCLUDE_DIR}")
+                target_link_libraries(test_ctime_native PRIVATE secp521r1)
+                add_test(NAME secp521r1.ctime_native COMMAND ${native_ctime_launcher}
+                    $<TARGET_FILE:test_ctime_native>)
+                set_tests_properties(secp521r1.ctime_native PROPERTIES SKIP_RETURN_CODE 77)
+            endif()
+        endif()
     endif()
 endif()

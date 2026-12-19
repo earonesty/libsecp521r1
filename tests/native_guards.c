@@ -9,6 +9,9 @@
 #include <string.h>
 #include <sys/mman.h>
 #include <unistd.h>
+#ifdef SECP521R1_CTIME_NATIVE_GUARDS
+#include <valgrind/memcheck.h>
+#endif
 
 enum { WORDS = 9, JACOBIAN_WORDS = 27, AFFINE_WORDS = 18 };
 
@@ -23,6 +26,39 @@ void secp521r1_x86_jmixadd(uint64_t out[JACOBIAN_WORDS], const uint64_t in[JACOB
         exit(EXIT_FAILURE); \
     } \
 } while (0)
+
+#ifdef SECP521R1_CTIME_NATIVE_GUARDS
+static int taint_operands;
+
+static void mark_secret(uint64_t *words, size_t size) {
+    uint8_t bits[JACOBIAN_WORDS * sizeof(uint64_t)];
+
+    if (taint_operands) {
+        CHECK(size <= sizeof(bits));
+        VALGRIND_MAKE_MEM_UNDEFINED(words, size);
+        CHECK(VALGRIND_GET_VBITS(words, bits, size) == 1);
+        for (size_t i = 0; i < size; ++i) {
+            CHECK(bits[i] == UINT8_MAX);
+        }
+    }
+}
+
+static void reveal_result(uint64_t *words, size_t size) {
+    if (taint_operands) {
+        VALGRIND_MAKE_MEM_DEFINED(words, size);
+    }
+}
+#else
+static void mark_secret(uint64_t *words, size_t size) {
+    (void)words;
+    (void)size;
+}
+
+static void reveal_result(uint64_t *words, size_t size) {
+    (void)words;
+    (void)size;
+}
+#endif
 
 typedef struct {
     uint8_t *mapping;
@@ -48,6 +84,14 @@ static guarded_words allocate_words(size_t words, int upper) {
     CHECK(mprotect(buffer.mapping + page_size, page_size, PROT_READ | PROT_WRITE) == 0);
     buffer.words = (uint64_t *)(buffer.mapping + page_size +
         (upper ? page_size - words * sizeof(uint64_t) : 0));
+#ifdef SECP521R1_CTIME_NATIVE_GUARDS
+    if (taint_operands) {
+        /* In Memcheck, make even the accessible portion of the mapping
+         * outside the exact operand range inaccessible. */
+        VALGRIND_MAKE_MEM_NOACCESS(buffer.mapping, buffer.mapping_size);
+        VALGRIND_MAKE_MEM_DEFINED(buffer.words, words * sizeof(uint64_t));
+    }
+#endif
     return buffer;
 }
 
@@ -67,9 +111,13 @@ static void check_inverse(int upper) {
     /* 2 * 2^520 = 1 modulo 2^521 - 1. */
     input.words[0] = 2;
     expected[8] = UINT64_C(1) << 8;
+    mark_secret(input.words, sizeof(expected));
     secp521r1_x86_inverse(output.words, input.words);
+    reveal_result(output.words, sizeof(expected));
     CHECK(memcmp(output.words, expected, sizeof(expected)) == 0);
+    mark_secret(input.words, sizeof(expected));
     secp521r1_x86_inverse(input.words, input.words);
+    reveal_result(input.words, sizeof(expected));
     CHECK(memcmp(input.words, expected, sizeof(expected)) == 0);
     release_words(output);
     release_words(input);
@@ -115,7 +163,7 @@ static void check_point(const EC_GROUP *group, const EC_POINT *expected,
     BN_free(x);
 }
 
-static void check_points(int upper) {
+static void check_points(int upper, unsigned scale) {
     guarded_words input = allocate_words(JACOBIAN_WORDS, upper);
     guarded_words output = allocate_words(JACOBIAN_WORDS, upper);
     guarded_words affine = allocate_words(AFFINE_WORDS, upper);
@@ -124,6 +172,10 @@ static void check_points(int upper) {
     const EC_POINT *generator;
     EC_POINT *twice, *thrice;
     uint64_t initial[JACOBIAN_WORDS] = {0};
+    BIGNUM *x = BN_new(), *y = BN_new(), *z = BN_new();
+    const BIGNUM *prime;
+
+    CHECK(x != NULL && y != NULL && z != NULL);
 
     CHECK(group != NULL && ctx != NULL);
     generator = EC_GROUP_get0_generator(group);
@@ -132,22 +184,45 @@ static void check_points(int upper) {
     CHECK(generator != NULL && twice != NULL && thrice != NULL);
     CHECK(EC_POINT_dbl(group, twice, generator, ctx));
     CHECK(EC_POINT_add(group, thrice, twice, generator, ctx));
-    point_words(group, generator, initial, ctx);
-    initial[AFFINE_WORDS] = 1;
+    /* Exercise both affine and non-unit projective coordinates. */
+    prime = EC_GROUP_get0_field(group);
+    CHECK(EC_POINT_get_affine_coordinates(group, generator, x, y, ctx));
+    CHECK(BN_set_word(z, scale));
+    for (unsigned i = 0; i < 2; ++i) {
+        CHECK(BN_mod_mul(x, x, z, prime, ctx));
+        CHECK(BN_mod_mul(y, y, z, prime, ctx));
+    }
+    CHECK(BN_mod_mul(y, y, z, prime, ctx));
+    encode(x, initial);
+    encode(y, initial + WORDS);
+    encode(z, initial + AFFINE_WORDS);
     point_words(group, twice, affine.words, ctx);
 
     memcpy(input.words, initial, sizeof(initial));
+    mark_secret(input.words, sizeof(initial));
     secp521r1_x86_jdouble(output.words, input.words);
+    reveal_result(output.words, sizeof(initial));
     check_point(group, twice, output.words, ctx);
+    mark_secret(input.words, sizeof(initial));
     secp521r1_x86_jdouble(input.words, input.words);
+    reveal_result(input.words, sizeof(initial));
     check_point(group, twice, input.words, ctx);
 
     memcpy(input.words, initial, sizeof(initial));
+    mark_secret(input.words, sizeof(initial));
+    mark_secret(affine.words, AFFINE_WORDS * sizeof(uint64_t));
     secp521r1_x86_jmixadd(output.words, input.words, affine.words);
+    reveal_result(output.words, sizeof(initial));
     check_point(group, thrice, output.words, ctx);
+    mark_secret(input.words, sizeof(initial));
+    mark_secret(affine.words, AFFINE_WORDS * sizeof(uint64_t));
     secp521r1_x86_jmixadd(input.words, input.words, affine.words);
+    reveal_result(input.words, sizeof(initial));
     check_point(group, thrice, input.words, ctx);
 
+    BN_free(z);
+    BN_free(y);
+    BN_free(x);
     EC_POINT_free(thrice);
     EC_POINT_free(twice);
     BN_CTX_free(ctx);
@@ -157,16 +232,34 @@ static void check_points(int upper) {
     release_words(input);
 }
 
-int main(void) {
+int main(int argc, char **argv) {
     unsigned eax, ebx, ecx, edx;
     const unsigned required = bit_BMI2 | bit_ADX;
-    const int native = __get_cpuid_count(7, 0, &eax, &ebx, &ecx, &edx) &&
+    int native = __get_cpuid_count(7, 0, &eax, &ebx, &ecx, &edx) &&
         (ebx & required) == required;
 
+    /* The test launcher checks the real CPU outside Valgrind before
+     * requesting this mode. Valgrind may hide ADX despite emulating the
+     * instructions; a missing emulator implementation fails the test. */
+    if (argc == 2 && strcmp(argv[1], "--native-available") == 0) {
+        return native ? EXIT_SUCCESS : 77;
+    }
+#ifdef SECP521R1_CTIME_NATIVE_GUARDS
+    if (argc == 2 && strcmp(argv[1], "--secret-native") == 0) {
+        CHECK(RUNNING_ON_VALGRIND);
+        taint_operands = 1;
+        native = 1;
+        puts("Memcheck native guard-page operands: inversion, doubling, mixed addition");
+    } else
+#endif
+    {
+        CHECK(argc == 1);
+    }
     for (int upper = 0; upper <= 1; ++upper) {
         check_inverse(upper);
         if (native) {
-            check_points(upper);
+            check_points(upper, 1);
+            check_points(upper, 7);
         }
     }
     if (!native) {

@@ -1,10 +1,36 @@
 """Run calibrated timing screens on a quiet, pinned Linux CPU."""
 
 import argparse
+from datetime import datetime, timezone
 import hashlib
+import os
+import platform
 from pathlib import Path
 import subprocess
 import sys
+
+
+def read_setting(path):
+    try:
+        return path.read_text(encoding="ascii").strip()
+    except OSError:
+        return "unavailable"
+
+
+def host_snapshot(file, cpu, phase):
+    """Record available host state without changing affinity or power settings."""
+    root = Path(f"/sys/devices/system/cpu/cpu{cpu}")
+    file.write(f"\n{phase} UTC: {datetime.now(timezone.utc).isoformat()}\n")
+    file.write(f"{phase} load averages (1, 5, 15 min): {os.getloadavg()}\n")
+    file.write(f"Kernel: {platform.release()} ({platform.version()})\n")
+    file.write(f"Runner affinity CPUs: {sorted(os.sched_getaffinity(0))}\n")
+    for setting in ("microcode/version", "topology/core_id", "topology/physical_package_id",
+                    "topology/thread_siblings_list", "topology/core_cpus_list",
+                    "cpufreq/scaling_driver", "cpufreq/scaling_governor",
+                    "cpufreq/scaling_min_freq", "cpufreq/scaling_max_freq",
+                    "cpufreq/scaling_cur_freq", "cpufreq/energy_performance_preference"):
+        file.write(f"CPU {cpu} {setting}: {read_setting(root / setting)}\n")
+    file.flush()
 
 
 def main():
@@ -28,33 +54,57 @@ def main():
     # CMakeCache includes compiler and flag settings. Keep the full file
     # with the local evidence and identify the actual measured executable.
     (args.output / "CMakeCache.txt").write_text(configuration)
-    with (args.output / "environment.txt").open("w") as file:
+    environment = args.output / "environment.txt"
+    with environment.open("w") as file:
+        host_snapshot(file, args.cpu, "Start")
         for command in (["git", "rev-parse", "HEAD"], ["git", "status", "--porcelain"],
-                        ["lscpu"],
-                        ["taskset", "-c", str(args.cpu), "true"]):
+                        ["lscpu"]):
             subprocess.run(command, check=True, stdout=file, stderr=file)
         file.write(f"collector sha256: {hashlib.sha256(collector.read_bytes()).hexdigest()}\n")
         for library in sorted(args.build.glob("libsecp521r1.*")):
             if library.is_file():
                 file.write(f"{library.name} sha256: {hashlib.sha256(library.read_bytes()).hexdigest()}\n")
         file.write(f"CPU: {args.cpu}\nSamples: {args.samples}\nSeeds: {seeds}\n")
+        affinity = subprocess.check_output([
+            "taskset", "-c", str(args.cpu), sys.executable, "-c",
+            "import os; print(sorted(os.sched_getaffinity(0)))",
+        ], text=True)
+        file.write(f"Inherited collector affinity CPUs: {affinity}")
     status = 0
-    for seed in seeds:
-        for operation in ("keygen", "sign", "sign-nonce", "ecdh", "ecdh-derive", "keypair-tweak"):
-            for mode in ("unblinded", "blinded"):
-                name = f"{operation}-{mode}-{seed}"
-                command = [
-                    "taskset", "-c", str(args.cpu), sys.executable, str(driver),
-                    "run", str(collector), operation, "--samples", str(args.samples),
-                    "--seed", str(seed), "--output", str(args.output / f"{name}.csv"),
-                ]
-                if mode == "blinded":
-                    command.append("--blinded")
-                print(f"Screening {name}", flush=True)
-                with (args.output / f"{name}.log").open("w") as log:
-                    result = subprocess.run(command, stdout=log, stderr=subprocess.STDOUT)
-                status = max(status, result.returncode if result.returncode in (0, 1) else 2)
-                print(f"{name}: status {result.returncode}", flush=True)
+    try:
+        for seed in seeds:
+            for operation in ("keygen", "sign", "sign-nonce", "ecdh", "ecdh-derive", "keypair-tweak"):
+                for mode in ("unblinded", "blinded"):
+                    name = f"{operation}-{mode}-{seed}"
+                    command = [
+                        "taskset", "-c", str(args.cpu), sys.executable, str(driver),
+                        "run", str(collector), operation, "--samples", str(args.samples),
+                        "--seed", str(seed), "--output", str(args.output / f"{name}.csv"),
+                    ]
+                    if mode == "blinded":
+                        command.append("--blinded")
+                    print(f"Screening {name}", flush=True)
+                    with (args.output / f"{name}.log").open("w") as log:
+                        result = subprocess.run(command, stdout=log, stderr=subprocess.STDOUT)
+                    status = max(status, result.returncode if result.returncode in (0, 1) else 2)
+                    print(f"{name}: status {result.returncode}", flush=True)
+    finally:
+        try:
+            with environment.open("a") as file:
+                host_snapshot(file, args.cpu, "End")
+        except OSError as error:
+            warning = f"Warning: timing evidence is incomplete; failed to record end host conditions: {error}\n"
+            try:
+                # Write directly to standard error so interpreter shutdown
+                # cannot retry a failed buffered diagnostic and replace the status.
+                remaining = warning.encode("utf-8", errors="backslashreplace")
+                while remaining:
+                    written = os.write(2, remaining)
+                    if written <= 0:
+                        break
+                    remaining = remaining[written:]
+            except OSError:
+                pass
     return status
 
 
