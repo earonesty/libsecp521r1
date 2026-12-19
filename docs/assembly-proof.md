@@ -110,11 +110,13 @@ obligation for the production incomplete-add cutoff, conditional on the
 encoding, finite base and table invariants above. Existing differential,
 dispatch, sanitizer and timing checks remain important.
 
+The [arithmetic model checks](arithmetic-bounds.md) check the C field
+kernel algebra and range obligations and the scalar Montgomery schedule.
+
 A complete end-to-end machine-checked argument still needs the actual C
 call-site and memory-layout obligations, canonicalization and coordinate
 conversion proofs, the zero-inversion and infinity substitutions, odd-multiple
-table construction and projective blinding invariants, and modular correctness
-and accumulator bounds of the portable and wide C field kernels and scalar
-Montgomery reduction. The checks here make no additional claim about
-side-channel resistance or later modifications to code by a final consumer's
-linker.
+table construction and projective blinding invariants, and a formal
+C-semantics refinement proof of the arithmetic models. Side-channel testing
+and modifications by a final consumer's linker remain separate evidence
+requirements.

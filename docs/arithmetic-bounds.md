@@ -1,0 +1,106 @@
+# P-521 arithmetic model checks
+
+The command below verifies exact polynomial coefficients, modular identities,
+and integer range obligations for the product columns and their surrounding
+arithmetic. Python 3 is sufficient.
+
+```sh
+python3 tools/check-arithmetic-bounds.py
+python3 tests/arithmetic_bounds.py
+```
+
+The checker reads the checked-in generated C statements directly. It accepts
+only their straight-line unsigned multiply, shift and sum grammar. It
+constructs polynomial coefficients without sampling inputs and compares
+them with an independent ordered-pair convolution of all input digits.
+Every intermediate generated shift, multiplication and accumulator is
+bounded in its declared word type. Cross-term subtractions in the Karatsuba
+models have nonnegative coefficients after each subtraction. The modeled
+folded columns equal the direct convolution coefficient by coefficient.
+
+The hand-written arithmetic surrounding these generated statements is
+represented by explicit mathematical models. The checker guards their
+correspondence to the reviewed C with hashes of normalized function tokens
+and checks relevant constants and integer widths. An arithmetic source
+change requires reviewing and updating the corresponding model and pin.
+The mutation tests demonstrate that the check rejects a changed generated
+coefficient, excessive pre-cast shift, altered hand-written combination and
+incorrect Montgomery inverse.
+
+## Field assumptions and obligations
+
+The modulus is `p = 2^521 - 1`. The portable product inputs fit into 521
+bits and the ordinary portable subtraction and scaling inputs are canonical
+representatives in `[0,p-1]`. For wide arithmetic every redundant radix
+digit is in `[0,2^60-1]`. The scaling shift is 1, 2 or 3.
+
+| Operation | Checked algebra and range obligations |
+| --- | --- |
+| Portable multiplication and squaring | Two nine-digit half products and the product of sums reconstruct the 18 radix-`2^29` folded columns. Every generated pre-cast shift fits in 32 bits, every product and combination fits in 64 bits, and the incoming carries fit in 64 bits. The first carry pass folds at bit 521, the second pass maintains the input range for the final Mersenne reduction. |
+| Wide multiplication and squaring | The four-plus-five split and direct square yield the folded nine radix-`2^58` columns. Pre-cast shifts fit in 64 bits. Half-product, cross-term and combined-column arithmetic fits in 128 bits. The three-chunk reducer preserves the modular positional weights and bounds every output digit below `2^60`. |
+| Wide fused triple-sum-difference | The loose difference adds `10p` using nonnegative digits and multiplies by the triple sum. Every sum and subtraction fits in 64 bits. The product and reduction satisfy the same wide-column obligations. |
+| Wide fused square operations | The `128p` bias in each column covers the scaled subtrahend or the sum of two subtrahends. The resulting columns fit in 128 bits and reduce to valid redundant digits. |
+| Wide fused Jacobian doubling y | The loose difference adds `10p`. The scaled square fits under the unsigned multiple-of-`p` bias in every column, and adding the remaining bias to the product fits in 128 bits. The modeled result equals `alpha*(4*beta-x)-8*gamma^2` modulo `p`. |
+| Wide add, subtract, scale and contraction | Positive subtraction bias represents `16p` and covers the largest subtrahend. Shifts and partial carries fit in 64 bits and keep output limbs below `2^60`. Contraction's first carry is at most eight, and the second fold is bounded by `p`. The zero test's candidate multiplier is unique in its supported range. |
+| Field boundary | The bit-position models for portable packing/unpacking, wide import/export and native 32-/64-bit word conversion preserve each selected bit. Portable modular scaling rotates 521 bits and preserves canonicality. The native inverse's all-zero/all-ones mask substitutes one for zero and restores the zero result. |
+
+The portable fused operations compose the portable add, subtract, scale,
+square and multiply kernels. The wide fused expressions have separate
+modular polynomial and range checks because they operate directly on
+redundant digits and folded columns.
+
+The maximum folded column bit lengths computed by the checker are:
+
+| Operation | Bits in maximum column |
+| --- | ---: |
+| Portable multiply / square | 64 |
+| Wide multiply / square | 125 |
+| Wide triple-sum-difference | 128 |
+| Wide square-minus-scaled | 125 |
+| Wide square-sum-minus-sum | 127 |
+| Wide Jacobian doubling y | 128 |
+
+These are upper bounds over complete input digit intervals, including
+maximum-width redundant limbs.
+
+## Scalar Montgomery obligations
+
+The model reads the P-521 order, half-order, Montgomery conversion constant
+and both low-word inverse constants from the C source. It checks the
+constants against the independent order and `R=2^544`.
+
+For an unreduced input `a<R` and canonical input `b<n`, the modeled
+multiplication row is bounded by one full word product plus a stored word
+and a carry. This fits in a double-width accumulator. The tail carry of
+each reduction row is at most one. The portable schedule cancels seventeen
+32-bit words. The wide schedule cancels eight 64-bit words and one 32-bit
+word, using the low half of the inverse for the last step.
+
+For a cancellation word of width `w`, the inverse constant satisfies
+`1 + n*inverse = 0 mod 2^w`. Thus each correction clears
+the next low bits. The modeled total correction multiplier is less than
+`R`, and the initial product plus all corrections is less than `2Rn`.
+The division by `R` gives a quotient less than `2n`, so the single
+conditional subtraction suffices. The modeled quotient extraction in both
+word layouts begins at bit 544 and fits into the 17-word scalar. The
+Montgomery congruence follows from adding a multiple of `n` before
+dividing by `R`.
+
+## Scope of verification
+
+The generated-column coefficient and unsigned arithmetic checks operate on
+the actual generated statements. The exact-integer bounds for the associated
+hand-written algorithms and the source-token guards are a reproducible
+model check with a reviewed C-to-model correspondence. The check assumes
+the documented input ranges, unsigned word semantics and ordinary C
+object/memory contracts. It uses no solver, random trials or foreign
+arithmetic implementation.
+
+Remaining proof work includes a formal semantics-level proof that the
+complete C routines refine these models, the fixed-schedule inversion
+algorithm, caller preservation of representation invariants and aliasing,
+the Jacobian and table construction code, and blinding/infinity wrapper
+invariants. The [assembly proof input checks](assembly-proof.md) cover the
+upstream native routine bytes and the incomplete-addition scalar-prefix
+bound separately. Existing differential and sanitizer tests continue to
+exercise the compiled library.

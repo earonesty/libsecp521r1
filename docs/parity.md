@@ -73,6 +73,9 @@ products, so it fits in a 128-bit accumulator for all three callers.
 The split uses 66 limb products per multiplication, down from 81.
 The two backends share the column generator, which CI runs and compares
 with the checked-in source.
+The [arithmetic model checks](arithmetic-bounds.md) independently verify
+the generated column polynomials, modeled accumulator and carry bounds,
+and scalar Montgomery reduction obligations.
 
 To compare multiplication and squaring on the same input chain, run the
 benchmark in a Release build. It reports five CPU-time samples and

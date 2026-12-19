@@ -168,6 +168,8 @@ jobs:
             python3 tools/gen-field-columns.py "$backend" > "build/$columns"
             cmp "src/$columns" "build/$columns"
           done
+          python3 tools/check-arithmetic-bounds.py
+          python3 tests/arithmetic_bounds.py
       - name: Check shared-library exports
         if: matrix.shared == 'ON'
         run: |
