@@ -97,7 +97,12 @@ def main():
             try:
                 # Write directly to standard error so interpreter shutdown
                 # cannot retry a failed buffered diagnostic and replace the status.
-                os.write(2, warning.encode("utf-8", errors="backslashreplace"))
+                remaining = warning.encode("utf-8", errors="backslashreplace")
+                while remaining:
+                    written = os.write(2, remaining)
+                    if written <= 0:
+                        break
+                    remaining = remaining[written:]
             except OSError:
                 pass
     return status

@@ -49,16 +49,25 @@ def check_status(status, failure, stderr_failure, real_stderr=False):
             return subprocess.CompletedProcess(command, status)
 
         diagnostics = []
+        transferred = bytearray()
 
         def write_diagnostic(fd, message):
             if fd != 2:
                 raise AssertionError(f"Expected standard error descriptor, got {fd}")
             diagnostics.append(message)
+            if len(diagnostics) > len(diagnostics[0]) + 1:
+                raise AssertionError("Diagnostic writer did not make progress")
             if stderr_failure == "broken_pipe":
                 raise BrokenPipeError("injected stderr pipe failure")
             if stderr_failure == "closed":
                 raise OSError("injected closed stderr")
-            return len(message)
+            if stderr_failure == "zero":
+                return 0
+            if stderr_failure == "error_after_progress" and len(diagnostics) > 1:
+                raise OSError("injected stderr failure after progress")
+            count = min(7, len(message)) if stderr_failure in ("partial", "error_after_progress") else len(message)
+            transferred.extend(message[:count])
+            return count
 
         writer = nullcontext() if real_stderr else patch.object(os, "write", write_diagnostic)
         with patch.object(sys, "argv", arguments), patch.object(Path, "open", open_file), \
@@ -87,13 +96,23 @@ def check_status(status, failure, stderr_failure, real_stderr=False):
             if diagnostics:
                 raise AssertionError("Unexpected end snapshot warning")
         else:
-            if len(diagnostics) != 1:
-                raise AssertionError("Expected one best-effort diagnostic write")
-            warning = diagnostics[0].decode("utf-8")
-            if "timing evidence is incomplete" not in warning:
-                raise AssertionError("Missing incomplete evidence warning")
-            if f"injected {failure} failure" not in warning:
-                raise AssertionError("Missing snapshot failure detail")
+            expected = (
+                f"Warning: timing evidence is incomplete; failed to record end host conditions: "
+                f"injected {failure} failure\n"
+            ).encode("utf-8")
+            if stderr_failure == "partial":
+                expected_attempts = [expected[i:] for i in range(0, len(expected), 7)]
+                expected_transferred = expected
+            elif stderr_failure == "error_after_progress":
+                expected_attempts = [expected, expected[7:]]
+                expected_transferred = expected[:7]
+            else:
+                expected_attempts = [expected]
+                expected_transferred = expected if stderr_failure is None else b""
+            if diagnostics != expected_attempts:
+                raise AssertionError(f"Unexpected diagnostic writes for {stderr_failure}")
+            if transferred != expected_transferred:
+                raise AssertionError(f"Unexpected diagnostic bytes transferred for {stderr_failure}")
 
 
 def check_process_exit(status, failure):
@@ -119,7 +138,7 @@ def main():
         return status
     for status in (0, 1, 2, None):
         for failure in (None, "open", "write"):
-            for stderr_failure in (None, "broken_pipe", "closed"):
+            for stderr_failure in (None, "broken_pipe", "closed", "partial", "zero", "error_after_progress"):
                 check_status(status, failure, stderr_failure)
     for status in (0, 1, 2):
         for failure in ("open", "write"):
