@@ -11,6 +11,9 @@
 #ifdef SECP521R1_CTIME_NATIVE_BUILD
 #include <cpuid.h>
 #endif
+#ifdef SECP521R1_CTIME_FORCE_NATIVE
+int test_native_dispatch_exercised(void);
+#endif
 
 static int mark_secret(void *data, size_t length) {
     uint32_t mask;
@@ -74,9 +77,22 @@ static int check_scalar(const uint8_t *x, const uint8_t *y) {
     return 1;
 }
 
+/* Compare the synthetic test result only after both secret operations
+ * finish. Revealing this bit in the harness keeps the multiplication
+ * observable even under whole-program optimization. */
+static int check_equivalent(const point *a, const point *b) {
+    fe ax, ay, bx, by;
+    uint32_t af = point_to_affine(&ax, &ay, a);
+    uint32_t bf = point_to_affine(&bx, &by, b);
+    uint32_t equal = (uint32_t)(af == bf) & fe_equal(&ax, &bx) & fe_equal(&ay, &by);
+
+    VALGRIND_MAKE_MEM_DEFINED(&equal, sizeof(equal));
+    return equal == 1;
+}
+
 static int check_group(uint8_t top_bit) {
     uint8_t bytes[SCALAR_BYTES] = {0};
-    point base = point_generator, result;
+    point base = point_generator, expected, result;
     scalar key;
     fe x, y;
     uint32_t finite;
@@ -86,10 +102,13 @@ static int check_group(uint8_t top_bit) {
         return 0;
     }
     (void)scalar_decode(&key, bytes);
-    point_mul_generator(&result, &key);
-    finite = point_to_affine(&x, &y, &result);
+    point_mul_generator(&expected, &key);
+    finite = point_to_affine(&x, &y, &expected);
     fe_select(&x, &x, &y, finite);
     point_mul(&result, &base, &key);
+    if (!check_equivalent(&result, &expected)) {
+        return 0;
+    }
     point_negate(&base, &base);
     point_add(&result, &result, &base);
     point_double(&result, &result);
@@ -101,19 +120,21 @@ static int check_group(uint8_t top_bit) {
 static int check_secret_window_boundary(uint8_t key_byte) {
     uint8_t encoded[SCALAR_BYTES] = {0};
     uint8_t blind[SCALAR_BLIND_BYTES] = {[SCALAR_BLIND_BYTES - 1] = 1};
-    const fe scale = {{17}};
+    fe scale = {{17}};
     scalar k;
-    point result;
+    point expected, result;
 
     encoded[SCALAR_BYTES - 1] = key_byte;
     if (!scalar_decode(&k, encoded)) {
         return 0;
     }
-    if (!mark_secret(&k, sizeof(k)) || !mark_secret(blind, sizeof(blind))) {
+    point_mul_generator(&expected, &k);
+    if (!mark_secret(&k, sizeof(k)) || !mark_secret(blind, sizeof(blind)) ||
+        !mark_secret(&scale, sizeof(scale))) {
         return 0;
     }
     point_mul_blinded(&result, &point_generator, &k, &scale, blind);
-    return 1;
+    return check_equivalent(&result, &expected);
 }
 
 static int test_nonce(uint8_t nonce[SCALAR_BYTES], const uint8_t message[SCALAR_BYTES],
@@ -215,7 +236,15 @@ int main(void) {
     };
     uint8_t scalars[4][SCALAR_BYTES] = {{0}};
     unsigned i, j;
+    int ok;
 
+#ifdef SECP521R1_CTIME_FORCE_NATIVE
+    if (!RUNNING_ON_VALGRIND) {
+        fputs("This test requires the native Memcheck launcher\n", stderr);
+        return EXIT_FAILURE;
+    }
+    puts("Memcheck test-only point dispatch: forced BMI2/ADX");
+#endif
 #ifdef SECP521R1_CTIME_NATIVE_BUILD
     /* Valgrind may hide CPU features; record which point dispatch path
      * these annotation checks can actually reach. */
@@ -243,8 +272,11 @@ int main(void) {
             }
         }
     }
-    return check_group(0) && check_group(1)
+    ok = check_group(0) && check_group(1)
         && check_secret_window_boundary(45) && check_secret_window_boundary(46)
-        && check_api(0) && check_api(3) && check_context()
-        ? EXIT_SUCCESS : EXIT_FAILURE;
+        && check_api(0) && check_api(3) && check_context();
+#ifdef SECP521R1_CTIME_FORCE_NATIVE
+    ok = ok && test_native_dispatch_exercised();
+#endif
+    return ok ? EXIT_SUCCESS : EXIT_FAILURE;
 }

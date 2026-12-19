@@ -56,7 +56,7 @@ jobs:
             grep -qw adx /proc/cpuinfo
           fi
           ctest --test-dir build-production --parallel 2 --output-on-failure
-          ctest --test-dir build -R '^secp521r1.ctime$' --output-on-failure
+          ctest --test-dir build -R '^secp521r1\.ctime' --output-on-failure
           valgrind --tool=memcheck --quiet --error-exitcode=1 build-production/test_api
           valgrind --tool=memcheck --quiet --error-exitcode=1 build-production/test_context
       - name: Exercise production x86-64 dispatch with feature masks
@@ -84,7 +84,7 @@ jobs:
                 cp "$directory/$file" "evidence/$directory/"
               fi
             done
-            for file in test_context test_ctime test_ecdsa test_api libsecp521r1.so; do
+            for file in test_context test_ctime test_ctime_native test_native_guards test_ecdsa test_api libsecp521r1.so; do
               if [ -f "$directory/$file" ]; then
                 objdump -d "$directory/$file" > "evidence/$directory/$file.disassembly.txt"
                 sha256sum "$directory/$file" >> evidence/sha256.txt

@@ -29,9 +29,9 @@ itself is not instrumented by ASan or UBSan. The separate native dispatch
 and differential checks below supplement sanitizer coverage. The native
 guard-page test places exact assembly input and output buffers at both
 edges of inaccessible pages and compares separate and in-place calls
-against known answers or OpenSSL. Native point checks require BMI2 and
-ADX. This catches boundary-crossing loads and stores, while stack and
-other in-page accesses still need separate review or instrumentation.
+against known answers or OpenSSL. Native point checks require BMI2 and ADX. This catches boundary-crossing
+loads and stores, and the matching Memcheck test marks the unused mapping inaccessible
+and examines memory accesses with secret operands.
 
 Reproduce the native campaign locally with Clang and OpenSSL 3 development
 headers. Select portable C with `-DSECP521R1_FIELD_BACKEND=portable
@@ -76,13 +76,29 @@ and native assembly, with and without LTO. It runs differential and
 context/keypair clearing tests in the production configuration. An
 optimized static build with Memcheck annotations checks secret-dependent
 control flow and addresses. It records features visible to Memcheck,
-because Valgrind can mask features that it does not emulate (for example
-ADX on Valgrind 3.22). This determines whether the ADX point routines or
-the C point dispatch path run under Memcheck. The assembly inversion
-also runs in a native build with fallback point dispatch. Ordinary
-Memcheck against the production build checks memory access errors
-without the annotations. A run with masked ADX leaves dynamic memory
-and secret-flow validation of the ADX point routines outstanding.
+because Valgrind can mask features even when it emulates the instructions
+(for example ADX on Valgrind 3.22). The normal annotated test follows the
+visible CPU dispatch and also exercises the assembly inversion in native
+builds.
+
+Two additional native Memcheck cases run when the launcher verifies
+BMI2 and ADX with CPUID outside Valgrind. The raw guard-page case marks
+every word of the assembly input buffers secret, exercises the inversion,
+doubling and mixed-addition kernels with separate and in-place operands,
+and releases only the outputs to the known-answer or OpenSSL checks.
+This does not depend on the CPUID mask used inside Valgrind. The static
+test-only native group translation unit overrides the masked CPUID
+bits for the normal annotated arithmetic, context, keygen, ECDH and
+signing suite. It links the same library archive and changes only
+dispatch inside the separate test executable; the production source,
+dispatch, library and installed interface are unchanged. A failure to
+emulate the instructions fails the native tests. Absent host support
+explicitly skips them; the native hosted workflow requires host support.
+
+Ordinary Memcheck against the production build checks memory access errors
+without annotations. The annotated tests cover selected synthetic cases;
+they do not constitute a proof of constant-time execution or complete
+memory safety for all inputs.
 QEMU feature masks exercise the production native and C point dispatch
 paths with the same binaries. QEMU results establish functional checks;
 they are not a native timing screen.
