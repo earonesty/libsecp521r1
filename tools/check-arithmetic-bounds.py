@@ -590,10 +590,10 @@ SOURCE_PINS = {
     },
     "field_wide.c": {
         "fe_is_zero": "ebec29105eecd1e458016f779309bcc1c6cf7a2d39fa64d47d0cb8e2666a42dd",
-        "fe_import_words": "9c0fe5867b2081643fc66f359e4c889a5b9f94c0ab72045b92cc05ea9111694c",
+        "fe_import_words": "977af5994cdefc5ab66ea8b68d0b7d06f1960046ac19a0fd122d4115baa86f0c",
         "normalize_wide": "8264ab6f16e0b98704d5fe87f6794ae53756894815e58b72113fb09428f97752",
         "contract": "0dce099c5d7b32ac2987ac1b5a8391ce85f410f8b76d3202c842e9fcf9869f4f",
-        "fe_export_words": "934008857c23ee73ef9ede9c4cfc11712c1be5a6c0d72bcd6cc52e2a422f8c10",
+        "fe_export_words": "8030a3f08fc36284d3d992ea88d12bb4d0c7687e9cd381f157c0246746efa258",
         "partial_carry": "2f4dc417e8db46f89bb6feceaa2b77368a7c29378c09c8272810bc6d80527e84",
         "fe_add": "9c699dceae01311443e856d6871ba0c0b969ac9f29045e72f9e264b505773555",
         "fe_sub": "108d05fabc1ec775d62cbcd61e45ba0d24208ae0180c471d779b9d8b23820dd0",
@@ -632,12 +632,12 @@ SOURCE_PINS = {
     "field.h": {
     },
     "scalar.c": {
-        "scalar_reduce_once": "1684dbaa454176cd63f3dd062d2590cf013128d82224d286b1dd21c5808b747f",
-        "scalar_montgomery_mul": "d8258c164775160bc9f3ea31f988da42764436286e0dd4745468a358018daf7d",
+        "scalar_reduce_once": "6a9a4a993c8bbe8e94aa42b3bf5796dc5aac49b87b63ee7b36b7c7b0b64775ce",
+        "scalar_montgomery_mul": "47122c087b5aedcdabbdcbf629afe6c8e5cae251c723a84ad9520c3e4df1f170",
     },
     "scalar_wide.inc": {
         "scalar_unpack_wide": "4f86db30c955685e99d99e88967048ae5e7d07c704c841d8bdf1d88c80630201",
-        "scalar_montgomery_mul": "403005e894d9fa852e95c4065c6fd5834c510846d6ff1ed5d278ae2dd2e0daaf",
+        "scalar_montgomery_mul": "7041d58cef93702f873d558c2dbcba733ac4baef8904c3d75f0659960a80b6f0",
     },
 }
 
