@@ -35,9 +35,10 @@ digests of the machine-code bytes from the library against those of the pinned
 HOL `define_assert_from_elf` literals. The static archive check examines the
 actual archived object members. The shared check examines the final linked
 function bodies before stripping. The sections containing native code must
-have no relocations. For shared libraries the checker rejects dynamic
-relocation writes overlapping those sections, including writes starting
-before the section, using the fixed widths in the
+have no relocations. For shared libraries the checker reads the relocation
+tables identified by the ELF dynamic segment and rejects writes overlapping
+those sections, including writes starting before the section, using the fixed
+widths in the
 [AMD64 ABI relocation table](https://raw.githubusercontent.com/wiki/hjl-tools/x86-psabi/x86-64-psABI-1.0.pdf).
 Unsupported dynamic relocation types, including COPY, are rejected. The
 relocation of a frame-unwind table in a relocatable object is allowed since
@@ -60,9 +61,10 @@ python3 tools/check-assembly-proof.py build-proof/libsecp521r1.a \
 
 This additionally checks the proof files' hashes, asserted byte literals and
 the presence of the named System V ABI theorems. The routine correctness
-results are established by upstream HOL Light proof scripts. Replaying HOL
-Light itself and certifying the C compiler and linker are outside the scope of
-this check.
+results are established by upstream HOL Light proof scripts. The input is a
+valid linker-produced ELF artifact from a supported build. Replaying HOL Light,
+validating arbitrary malformed ELF files, and certifying the C compiler, linker
+and dynamic loader are outside the scope of this check.
 
 ## Wrapper obligations
 

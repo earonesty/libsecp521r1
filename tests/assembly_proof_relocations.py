@@ -25,6 +25,9 @@ def main():
         index = next(i for i, relocation in enumerate(relocations.iter_relocations())
                      if relocation["r_info_type"] == relative)
         entry_offset = relocations["sh_offset"] + index * relocations["sh_entsize"]
+        # ELF64_Shdr.sh_type follows its 32-bit sh_name field.
+        section_type_offset = (elf["e_shoff"] + elf.get_section_index(".rela.dyn") *
+                               elf["e_shentsize"] + 4)
 
     # Only mutate relocation metadata in temporary copies. Do not load them.
     cases = (
@@ -48,7 +51,18 @@ def main():
                     raise RuntimeError(result.stderr)
             elif result.returncode != 1 or error not in result.stderr:
                 raise RuntimeError(f"{kind} at {target:#x}: expected {error!r}, got {result.stderr!r}")
-    print("Dynamic relocation boundary checks passed")
+
+        # Hide the relocation table from section readers by changing its
+        # section type to SHT_PROGBITS. PT_DYNAMIC still points to the entry.
+        data = bytearray(original)
+        struct.pack_into("<Q", data, entry_offset, address - 4)
+        struct.pack_into("<I", data, section_type_offset, 1)
+        mutated.write_bytes(data)
+        result = subprocess.run([sys.executable, str(checker), str(mutated)],
+                                capture_output=True, text=True)
+        if result.returncode != 1 or "relocation overlaps executable section" not in result.stderr:
+            raise RuntimeError(f"loader-visible relocation was not rejected: {result.stderr!r}")
+    print("Dynamic relocation boundary and loader-view checks passed")
 
 
 if __name__ == "__main__":

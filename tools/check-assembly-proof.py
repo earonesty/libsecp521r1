@@ -104,6 +104,19 @@ def check_elf(label, elf, expected_type, found):
     require(elf.elfclass == 64 and elf.little_endian and
             elf.header.e_machine == "EM_X86_64" and elf.header.e_type == expected_type,
             f"{label}: expected little-endian x86-64 {expected_type}")
+    dynamic_relocations = []
+    if expected_type == "ET_DYN":
+        # The loader reads relocation tables through PT_DYNAMIC, even when
+        # their corresponding section headers are absent or inconsistent.
+        segments = [segment for segment in elf.iter_segments() if segment["p_type"] == "PT_DYNAMIC"]
+        require(len(segments) == 1, f"{label}: expected one dynamic segment")
+        dynamic = segments[0]
+        require(not any(tag.entry.d_tag in ("DT_RELR", "DT_ANDROID_REL", "DT_ANDROID_RELA", "DT_ANDROID_RELR")
+                        for tag in dynamic.iter_tags()),
+                f"{label}: packed relative relocations are unsupported")
+        for table in dynamic.get_relocation_tables().values():
+            dynamic_relocations.extend(table.iter_relocations())
+
     symbols = elf.get_section_by_name(".symtab")
     require(symbols is not None, f"{label}: symbol table missing")
     for symbol in symbols.iter_symbols():
@@ -136,26 +149,23 @@ def check_elf(label, elf, expected_type, found):
         # No instruction relocations are supported. For relocatable objects,
         # sh_info identifies the section to modify; in a linked shared object
         # dynamic relocations use virtual addresses. Reject any text relocation
-        # (including one starting immediately before the function).
-        for relocation_section in elf.iter_sections():
-            if relocation_section["sh_type"] not in ("SHT_REL", "SHT_RELA", "SHT_RELR"):
-                continue
-            if expected_type == "ET_REL":
-                require(relocation_section["sh_info"] != index or
-                        relocation_section["sh_size"] == 0,
-                        f"{label}: relocation targets executable section for {name}")
-            else:
-                require(relocation_section["sh_type"] != "SHT_RELR",
-                        f"{label}: packed relative relocations are unsupported")
-                address = section["sh_addr"]
-                end = address + section["sh_size"]
-                for relocation in relocation_section.iter_relocations():
-                    kind = relocation["r_info_type"]
-                    width = DYNAMIC_RELOCATION_WIDTHS.get(kind)
-                    require(width is not None, f"{label}: unsupported dynamic relocation type {kind}")
-                    offset = relocation["r_offset"]
-                    require(width == 0 or offset + width <= address or offset >= end,
-                            f"{label}: relocation overlaps executable section for {name}")
+        # (including one starting immediately before the section).
+        if expected_type == "ET_REL":
+            for relocation_section in elf.iter_sections():
+                if relocation_section["sh_type"] in ("SHT_REL", "SHT_RELA", "SHT_RELR"):
+                    require(relocation_section["sh_info"] != index or
+                            relocation_section["sh_size"] == 0,
+                            f"{label}: relocation targets executable section for {name}")
+        else:
+            address = section["sh_addr"]
+            end = address + section["sh_size"]
+            for relocation in dynamic_relocations:
+                kind = relocation["r_info_type"]
+                width = DYNAMIC_RELOCATION_WIDTHS.get(kind)
+                require(width is not None, f"{label}: unsupported dynamic relocation type {kind}")
+                offset = relocation["r_offset"]
+                require(width == 0 or offset + width <= address or offset >= end,
+                        f"{label}: relocation overlaps executable section for {name}")
         found.add(name)
         print(f"{label}: {name} ({size} bytes) matches HOL Light input")
 
