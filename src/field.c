@@ -36,6 +36,7 @@ void fe_encode(uint8_t bytes[FE_BYTES], const fe *in) {
 
     fe_export_words(words, in);
     limbs_encode(bytes, words);
+    secure_clear(words, sizeof(words));
 }
 
 void fe_decode_reduce(fe *out, const uint8_t bytes[FE_BYTES]) {
@@ -44,6 +45,7 @@ void fe_decode_reduce(fe *out, const uint8_t bytes[FE_BYTES]) {
     limbs_decode(words, bytes);
     fe_import_words(out, words);
     fe_add(out, out, &fe_zero);
+    secure_clear(words, sizeof(words));
 }
 
 #ifndef SECP521R1_FIELD_WIDE

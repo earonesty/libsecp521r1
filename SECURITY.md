@@ -54,12 +54,14 @@ its exceptional retry decision and callback status. Callback invocation
 does not release the candidate nonce, private key, or shared coordinates;
 the application must keep their processing confidential.
 
-The library clears secret-bearing temporary objects at their lifetime
-boundaries and explicitly clears context storage and keypairs on destroy
-and clear. Optimized code inspection must establish that critical clearing
-stores survive compilation. These checks cannot establish erasure of
-registers, compiler-generated spills, caller copies, OS snapshots, or other
-copies beyond the buffers addressed by the implementation. Cache effects
+The library explicitly clears context storage and keypairs on destroy and
+clear, as well as selected secret-bearing objects at their lifetime
+boundaries, including signing keys and nonce state, ECDH output temporaries,
+scalar and field encoding buffers, and scalar Montgomery product buffers.
+Optimized code inspection must establish that these clearing stores survive
+compilation. Other arithmetic scratch storage, including the native assembly
+stack workspace, registers, compiler-generated spills, caller copies and OS
+snapshots, is outside the erasure guarantee. Cache effects
 and timing are investigated by dataflow checks and statistical screening;
 these tests do not establish resistance against all microarchitectural
 observations. Physical power, electromagnetic, and fault-injection

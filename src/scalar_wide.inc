@@ -62,4 +62,8 @@ static void scalar_montgomery_mul(scalar *out, const scalar *a, const scalar *b)
         quotient[i] = (uint32_t)(product[word] >> shift);
     }
     scalar_reduce_once(out, quotient);
+    secure_clear(quotient, sizeof(quotient));
+    secure_clear(product, sizeof(product));
+    secure_clear(y, sizeof(y));
+    secure_clear(x, sizeof(x));
 }

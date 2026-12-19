@@ -1,4 +1,5 @@
 #include "field.h"
+#include "clear.h"
 
 __extension__ typedef unsigned __int128 uint128;
 
@@ -28,6 +29,7 @@ void fe_import_words(fe *out, const uint32_t in[FE_LIMBS]) {
         const unsigned shift = i * PACK_SHIFT;
         out->limb[i] = ((packed[i - 1] >> (64 - shift)) | (packed[i] << shift)) & mask_limb;
     }
+    secure_clear(packed, sizeof(packed));
 }
 
 static uint64_t normalize_wide(uint64_t value[WIDE_LIMBS]) {
@@ -80,13 +82,17 @@ void fe_export_words(uint32_t words[FE_LIMBS], const fe *in) {
         words[2 * i + 1] = (uint32_t)(word >> LIMB_BITS);
     }
     words[FE_LIMBS - 1] = (uint32_t)(canonical.limb[WIDE_LIMBS - 1] >> ((WIDE_LIMBS - 1) * PACK_SHIFT));
+    secure_clear(&canonical, sizeof(canonical));
 }
 
 uint32_t fe_is_odd(const fe *in) {
     fe canonical;
+    uint32_t odd;
 
     contract(&canonical, in);
-    return (uint32_t)canonical.limb[0] & 1u;
+    odd = (uint32_t)canonical.limb[0] & 1u;
+    secure_clear(&canonical, sizeof(canonical));
+    return odd;
 }
 
 uint32_t fe_is_zero(const fe *a) {

@@ -809,6 +809,8 @@ static int ecdsa_sign(
     rfc6979_nonce_clear(&nonce);
     secure_clear(candidate, sizeof(candidate));
     secure_clear(key_octets, sizeof(key_octets));
+    secure_clear(digest_octets, sizeof(digest_octets));
+    secure_clear(&message, sizeof(message));
     secure_clear(&key, sizeof(key));
     secure_clear(&k, sizeof(k));
     secure_clear(&r, sizeof(r));
