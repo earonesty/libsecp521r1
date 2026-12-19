@@ -70,9 +70,13 @@ Run the [CI workflow](../.github/workflows/ci.yml),
 Include the [assembly proof-input checks](assembly-proof.md) when applicable.
 The archive workflow extracts a fresh Git archive, verifies notices and ABI
 metadata, and exercises the installed CMake, pkg-config and C++ consumers across
-static, shared, assembly-enabled and C-only builds. Its tag run verifies the signature with the maintained public certificate
-and repeats the checks against the exact tagged revision. Review the security evidence and
-resolve reproducible signals before releasing.
+static, shared, assembly-enabled and C-only builds. Its tag-push run repeats
+functional checks on the tagged revision. To establish signer trust independently,
+run the workflow manually from the reviewed `main` branch with the release tag
+input. That run verifies the tag with the trusted workflow checkout's certificate
+and pinned fingerprint before testing the immutable tag object in all four
+configurations. Review the security evidence and resolve reproducible signals
+before releasing.
 
 ## Signing and publishing
 
@@ -80,7 +84,10 @@ The dedicated OpenPGP release-signing certificate is
 [release-signing-key.asc](release-signing-key.asc). Its primary fingerprint is
 `35CAF717AA45CDB7CABD9D68239E43AA632BF8BF`. Maintainers keep the corresponding
 private key in their local GPG keyring. Confirm this fingerprint independently
-when establishing trust in the key.
+when establishing trust in the key. Obtain the verifier, its pinned
+fingerprint and the certificate from an independently trusted, reviewed `main`
+commit. Keep that checkout when verifying or packaging a candidate tag.
+The candidate tag's own scripts or certificate cannot establish signer trust.
 
 On Linux, after the release preparation PR is approved and merged, create a
 signed version tag at that exact approved commit. For the initial release:
@@ -92,18 +99,44 @@ tools/verify-release-tag.sh v0.1.0
 tools/package-release.sh v0.1.0 dist-0.1.0
 ```
 
-The packaging script verifies the tag with the project's public key, creates
-an archive from the tag, tests the exact archive in all four install
-configurations, and generates and verifies its detached signature and SHA-256
-checksum. It requires GPG, Git, CMake, a C and C++ toolchain, OpenSSL 3 development
+The packaging script verifies the signed tag name, commit target and pinned
+signer, resolves the tag object once, creates an archive from that object,
+tests the exact archive in all four install configurations, and generates and
+verifies its detached signature and SHA-256 checksum. Record the printed tag
+object ID and signer for publication. It requires GPG, Git, CMake, a C and C++
+toolchain, OpenSSL 3 development
 headers, pkg-config and GNU binutils. Use a new output directory for each
 attempt. The signing key may require interactive passphrase entry.
 
-Push the tag and wait for the tag CI and archive checks to pass. Then create
-the GitHub release with the reviewed changelog entry and these three assets:
+Push the tag and dispatch independent verification from reviewed `main`:
 
 ```sh
 git push origin v0.1.0
+gh workflow run release-archive.yml --ref main -f release_tag=v0.1.0
+```
+
+Wait for tag CI and the manually dispatched workflow to pass, including its
+signature verification job and all four archive jobs. Confirm the dispatch's
+workflow commit is independently reviewed and trusted. Compare its verified
+object ID and signer against the packaging output. Tag-push CI alone does not
+establish signature trust. Immediately before publication, verify the exact
+asset signature and archive contents against the signed tag object, and check
+that the remote tag still has that same object ID. Only proceed if every check
+succeeds and the verification output matches the trusted workflow run:
+
+```sh
+set -e
+# Substitute the exact tag object ID from the trusted workflow's verify job.
+expected_tag_oid="<verified-tag-object-id>"
+archive=dist-0.1.0/libsecp521r1-0.1.0.tar.gz
+verified=$(tools/verify-release-archive.sh v0.1.0 "$archive")
+read -r tag_oid signer <<< "$verified"
+test "$signer" = 35CAF717AA45CDB7CABD9D68239E43AA632BF8BF
+test "$tag_oid" = "$expected_tag_oid"
+remote=$(git ls-remote --refs origin refs/tags/v0.1.0)
+read -r remote_oid remote_ref <<< "$remote"
+test "$remote_oid" = "$tag_oid"
+(cd dist-0.1.0 && sha256sum --check libsecp521r1-0.1.0.tar.gz.sha256)
 gh release create v0.1.0 --verify-tag --title "libsecp521r1 0.1.0" \
     --notes-file release-notes.md \
     dist-0.1.0/libsecp521r1-0.1.0.tar.gz \
@@ -111,11 +144,28 @@ gh release create v0.1.0 --verify-tag --title "libsecp521r1 0.1.0" \
     dist-0.1.0/libsecp521r1-0.1.0.tar.gz.sha256
 ```
 
-Use the published, signed tarball for distribution and verify downloaded
-assets before building. The public certificate can be imported with
-`gpg --import docs/release-signing-key.asc`. Verify the detached signature
-with `gpg --verify libsecp521r1-0.1.0.tar.gz.asc libsecp521r1-0.1.0.tar.gz`
-and the Git tag with `git tag -v v0.1.0`.
+Use the published, signed tarball for distribution. From an independently
+trusted checkout of the reviewed verification tools and certificate, fetch the
+release tag without checking out its contents. Download the tarball and its
+`.asc` and `.sha256` files into a local directory and verify before building:
+
+```sh
+set -e
+git fetch --no-tags origin refs/tags/v0.1.0:refs/tags/v0.1.0
+archive=/path/to/libsecp521r1-0.1.0.tar.gz
+verified=$(tools/verify-release-archive.sh v0.1.0 "$archive")
+read -r tag_oid signer <<< "$verified"
+test "$signer" = 35CAF717AA45CDB7CABD9D68239E43AA632BF8BF
+```
+
+The verifier uses an isolated keyring, checks the actual `VALIDSIG` signer of
+both signatures against the pinned fingerprint, and compares the decompressed
+tar stream with `git archive --format=tar --prefix=libsecp521r1/` of the verified
+immutable tag object (with `tar.umask=0002`). An unrelated archive signed by the
+same key fails this comparison. Use a clean checkout without local archive
+attribute overrides; if a different Git implementation produces different tar
+bytes, investigate the discrepancy before building. The SHA-256 file is an
+additional transfer-integrity check and does not establish authenticity.
 
 After a regular release, open a cleanup PR that adds an Unreleased changelog
 section and advances the development version to the next patch. Keep old

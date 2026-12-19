@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Build and test the source archive of a commit or release tag on Linux.
 # An optional fifth argument supplies the actual release archive to verify.
+# A sixth argument supplies the expected version when revision is an object ID.
 set -euo pipefail
 
 revision=${1:-HEAD}
@@ -8,12 +9,16 @@ backend=${2:-wide}
 asm=${3:-ON}
 shared=${4:-ON}
 release_archive=${5:-}
+expected_tag=${6:-}
+if [[ -z "$expected_tag" && "$revision" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+    expected_tag=$revision
+fi
 repo=$(git rev-parse --show-toplevel)
 tmp=$(mktemp -d)
 trap 'rm -rf -- "$tmp"' EXIT
 
 mkdir "$tmp/source"
-git -C "$repo" archive --format=tar.gz --prefix=libsecp521r1/ "$revision" > "$tmp/source.tar.gz"
+git --no-replace-objects -C "$repo" -c tar.umask=0002 archive --format=tar.gz --prefix=libsecp521r1/ "$revision" > "$tmp/source.tar.gz"
 if [[ -n "$release_archive" ]]; then
     cmp "$release_archive" "$tmp/source.tar.gz"
 else
@@ -48,8 +53,8 @@ fi
 
 export PKG_CONFIG_PATH="$prefix/lib/pkgconfig"
 version=$(pkg-config --modversion libsecp521r1)
-if [[ "$revision" == v[0-9]* ]]; then
-    test "$revision" = "v$version"
+if [[ -n "$expected_tag" ]]; then
+    test "$expected_tag" = "v$version"
 fi
 printf 'Installed release version %s\n' "$version"
 "${CC:-cc}" -std=c99 -Werror -I"$prefix/include" -c \
