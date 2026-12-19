@@ -20,13 +20,25 @@ folded columns equal the direct convolution coefficient by coefficient.
 
 The hand-written arithmetic surrounding these generated statements is
 represented by explicit mathematical models. The checker guards their
-correspondence to the reviewed C with hashes of normalized function tokens
-and checks relevant constants and integer widths. An arithmetic source
-change requires reviewing and updating the corresponding model and pin.
+correspondence to the reviewed C with exact SHA-256 file pins for the
+relevant implementation files and headers. These cover the complete
+preprocessor structure, declarations and function bodies, including
+both field-backend branches. The exact byte review boundary avoids
+approximating C preprocessing.
+
+A change to any pinned file, including its comments, requires reviewing
+the affected model and refreshing the corresponding digest. Use the
+unmodified source archive or a checkout that preserves LF line endings.
+For a reviewed source edit, update the model when needed, compute the
+file's SHA-256 with a command such as `sha256sum src/field.c`, refresh
+its existing entry in `SOURCE_PINS`, and run both checks above.
+
 The mutation tests exercise changed generated coefficients, excessive
 pre-cast shifts, altered hand-written arithmetic and Montgomery constants,
-and changed dimension declarations. Source-token checks preserve the
-separation introduced by C comments and accept harmless comment insertions.
+and changed dimensions. They also cover inactive alternate declarations or
+functions and macro substitution inside a typedef. Generated statements
+are checked directly, so harmless comments within their grammar still pass.
+Noncanonical integer literals and C trigraphs are rejected.
 
 ## Field assumptions and obligations
 
@@ -91,7 +103,7 @@ dividing by `R`.
 
 The generated-column coefficient and unsigned arithmetic checks operate on
 the actual generated statements. The exact-integer bounds for the associated
-hand-written algorithms and the source-token guards are a reproducible
+hand-written algorithms and the exact source-file pins are a reproducible
 model check with a reviewed C-to-model correspondence. The check assumes
 the documented input ranges, unsigned word semantics and ordinary C
 object/memory contracts. It uses no solver, random trials or foreign

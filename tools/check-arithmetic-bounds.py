@@ -2,7 +2,7 @@
 """Check P-521 product polynomials and exact integer range obligations.
 
 Generated column statements are parsed directly. The hand-written C routines
-are modeled below, with normalized-source pins guarding the correspondence.
+are modeled below, with exact source-file pins guarding the correspondence.
 The checker uses only Python's arbitrary-precision integers.
 """
 
@@ -67,11 +67,9 @@ def bounded(poly, maxima, bits, label):
     return poly
 
 
-# Preserve quoted tokens and replace comments with whitespace, following
-# C's line splicing and comment replacement translation phases.
+# Generated statements may contain comments. Keep token separators and
+# apply line splicing before replacing C comments.
 QUOTED = r'"(?:\\.|[^"\\])*"' r"|'(?:\\.|[^'\\])*'"
-C_TOKEN = re.compile(QUOTED + r'|[A-Za-z_]\w*|0[xX][\da-fA-F]+[uUlL]*|\d+[uUlL]*|'
-                     r'<<=|>>=|\+\+|--|<<|>>|->|&&|\|\||[+*/%&|^!=-]=|<=|>=|[^\s]')
 
 
 def strip_comments(source):
@@ -79,40 +77,6 @@ def strip_comments(source):
     return re.sub(r'(' + QUOTED + r')|/\*.*?\*/|//[^\n]*',
                   lambda match: match[1] if match[1] is not None else ' ',
                   source, flags=re.S)
-
-
-def c_tokens(source):
-    return C_TOKEN.findall(source)
-
-
-def declaration_tokens(source):
-    # Keep logical directive lines separate. In C, vertical tab and form
-    # feed are whitespace inside a line, not newline characters. Blank
-    # directives in the token stream while preserving source offsets.
-    lines = source.split('\n')
-    directives = []
-    code = []
-    for line in lines:
-        if line.lstrip(' \t\v\f\r').startswith('#'):
-            directives.append(c_tokens(line))
-            code.append(' ' * len(line))
-        else:
-            code.append(line)
-
-    matches = list(C_TOKEN.finditer('\n'.join(code)))
-    starts = []
-    depth = 0
-    for i, match in enumerate(matches):
-        token = match[0]
-        if depth == 0 and (i == 0 or matches[i - 1][0] in (';', '}')):
-            starts.append(i)
-        if token == '{':
-            depth += 1
-        elif token == '}':
-            depth -= 1
-            require(depth >= 0, "unbalanced declaration braces")
-    require(depth == 0, "unbalanced declaration braces")
-    return matches, starts, directives
 
 
 @dataclass(frozen=True)
@@ -125,7 +89,14 @@ class Term:
 
 def read_columns(path, signatures):
     """Accept just the generator's straight-line C grammar, including casts."""
-    source = strip_comments(path.read_text())
+    source = path.read_text()
+    # The generated grammar has no preprocessing directives. Reject C99
+    # trigraphs even inside comments, since they translate before line
+    # splicing and could change which statements the compiler sees.
+    require(re.search(r"\?\?[=/'()!<>-]", source) is None,
+            f"{path}: unsupported C trigraph in generated source")
+    source = strip_comments(source)
+    decimal = r'0|[1-9][0-9]*'
     functions = {}
     starts = list(re.finditer(r'((?:static inline|WIDE_INLINE) void (\w+)\([^{}]+\))\s*\{([^{}]*)\}', source))
     require(re.sub(r'\s+', '', re.sub(r'(?:static inline|WIDE_INLINE) void \w+\([^{}]+\)\s*\{[^{}]*\}', '', source)) == '',
@@ -137,11 +108,11 @@ def read_columns(path, signatures):
         require(' '.join(declaration.split()) == expected, f"{name}: declaration changed")
         accumulator = 'uint64_t' if acc_bits == 64 else 'uint128'
         term_re = re.compile(
-            rf'\({accumulator}\)(?:x\[(\d+)\]|\(x\[(\d+)\]\s*<<\s*(\d+)\))\s*\*\s*([xy])\[(\d+)\]')
+            rf'\({accumulator}\)(?:x\[({decimal})\]|\(x\[({decimal})\]\s*<<\s*({decimal})\))\s*\*\s*([xy])\[({decimal})\]')
         columns = []
         assignments = body.strip().rstrip(';').split(';')
         for index, statement in enumerate(assignments):
-            assignment = re.fullmatch(r'\s*out\[(\d+)\]\s*=\s*(.*?)\s*', statement, flags=re.S)
+            assignment = re.fullmatch(rf'\s*out\[({decimal})\]\s*=\s*(.*?)\s*', statement, flags=re.S)
             require(assignment is not None and int(assignment[1]) == index, f"{name}: unexpected column assignment")
             terms = []
             if assignment[2] != '0':
@@ -561,160 +532,28 @@ def check_field_boundaries():
         require((1 & ~keep) == zero, "native zero-to-one substitution")
 
 
-def check_constants(sources):
-    # Compare complete declarations, including types, right-hand sides,
-    # and terminating delimiters. Macro definitions end at the logical
-    # line boundary after backslash-newline splicing.
-    definitions = {
-        "limbs.h": [
-            "enum { LIMB_BITS = 32, LIMB_COUNT = 17, LIMB_BYTES = 66 };",
-        ],
-        "field.h": [
-            "enum { FE_LIMBS = LIMB_COUNT, FE_BYTES = LIMB_BYTES };",
-            "enum { FE_WIDE_LIMBS = 9 };",
-            "#define FE_WIDE_MASK ((UINT64_C(1) << 58) - 1)",
-            "typedef struct { uint64_t limb[FE_WIDE_LIMBS]; } fe;",
-            "typedef struct { uint32_t limb[FE_LIMBS]; } fe;",
-        ],
-        "field.c": [
-            "enum { TOP_BITS = 9, TOP_MASK = (1 << TOP_BITS) - 1 };",
-        ],
-        "field_portable.c": [
-            "enum { TOP_BITS = 9, TOP_MASK = (1 << TOP_BITS) - 1 };",
-            "enum { PACKED_HALF_LIMBS = 9, PACKED_LIMBS = 2 * PACKED_HALF_LIMBS, PACKED_BITS = 29 };",
-            "static const uint32_t packed_mask = (UINT32_C(1) << PACKED_BITS) - 1;",
-        ],
-        "field_wide.c": [
-            "__extension__ typedef unsigned __int128 uint128;",
-            "enum { WIDE_LIMBS = FE_WIDE_LIMBS, WIDE_BITS = 58, WIDE_TOP_BITS = 57, PACK_SHIFT = 64 - WIDE_BITS };",
-            "static const uint64_t mask_limb = FE_WIDE_MASK;",
-            "static const uint64_t mask_top = (UINT64_C(1) << WIDE_TOP_BITS) - 1;",
-        ],
-        "scalar.h": [
-            "typedef struct { uint32_t limb[LIMB_COUNT]; } scalar;",
-        ],
-        "scalar_wide.inc": [
-            "__extension__ typedef unsigned __int128 scalar_uint128;",
-            "enum { SCALAR_WIDE_WORDS = (LIMB_COUNT + 1) / 2, SCALAR_WIDE_BITS = 2 * LIMB_BITS };",
-        ],
-        "x86_64/field_words.h": [
-            "enum { NATIVE_FE_WORDS = 9 };",
-        ],
-    }
-    for filename, declarations in definitions.items():
-        source = strip_comments(sources[filename])
-        matches, starts, directives = declaration_tokens(source)
-        tokens = [match[0] for match in matches]
-        for declaration in declarations:
-            expected = c_tokens(declaration)
-            if declaration.startswith('#'):
-                count = directives.count(expected)
-            else:
-                count = sum(tokens[i:i + len(expected)] == expected for i in starts)
-            require(count == 1, f"{filename}: modeled dimension or type changed ({declaration})")
-
-
-def function_source(source, name):
-    """Extract complete function definitions with balanced braces."""
-    source = strip_comments(source)
-    pattern = re.compile(r'(?:[A-Za-z_]\w*\s+)+' + name + r'\s*\([^;{}]*\)\s*\{')
-    matches, starts, _ = declaration_tokens(source)
-    bodies = []
-    for i in starts:
-        signature = pattern.match(source, matches[i].start())
-        if signature is None:
-            continue
-        level = 0
-        for token in matches[i:]:
-            if token.start() < signature.end() - 1:
-                continue
-            if token[0] == '{':
-                level += 1
-            elif token[0] == '}':
-                level -= 1
-                if level == 0:
-                    bodies.append(source[signature.start():token.end()])
-                    break
-    require(len(bodies) == 1, f"expected one function named {name}")
-    # Keep token boundaries, so whitespace/comments are ignored while e.g.
-    # two separate '+' tokens cannot become the increment operator.
-    tokens = c_tokens(bodies[0])
-    return hashlib.sha256('\n'.join(tokens).encode()).hexdigest()
-
-
-# The models cover these handwritten expressions and their surrounding
-# control flow. A source change requires re-review before updating the pin.
+# Pin complete handwritten inputs to the reviewed models. Exact bytes
+# include comments, preprocessing conditions, macro definitions and
+# type declarations. A source edit requires reviewing model
+# correspondence and explicitly refreshing the relevant pin.
 SOURCE_PINS = {
-    "field_portable.c": {
-        "fe_reduce": "0e5f043c9859d0cee62adb9a10ca73b3c9f57ea933c88faa462126508047146c",
-        "fe_add": "f2ad27de5adaf96c708d607e9df203e8eda521a86cfd76299007fe3a0bd3dbfc",
-        "pack": "838f968bac0a778611241d4777cb6644e93de5654452bd0a7ec839419646df86",
-        "unpack": "6c481b24ce3852fcdf232abef6a82a6de3c05b8bb6c6b8c49c9f668a15fb56b4",
-        "combine": "c54a7cd5b34bb1fa9eaa1ce58e67a9db6e94cdbe8b5f06f6c00f170089be2d57",
-        "fe_mul": "a6645368096a6d9288cd5fafc7c304931b3b74bce3f3dcce5d0b692033564811",
-        "fe_square": "4e4095b4fdf2f8c764228487cd3d3594be3b5767396c3320c54bb4c0a899803c",
-    },
-    "field_wide.c": {
-        "fe_is_zero": "ebec29105eecd1e458016f779309bcc1c6cf7a2d39fa64d47d0cb8e2666a42dd",
-        "fe_import_words": "977af5994cdefc5ab66ea8b68d0b7d06f1960046ac19a0fd122d4115baa86f0c",
-        "normalize_wide": "8264ab6f16e0b98704d5fe87f6794ae53756894815e58b72113fb09428f97752",
-        "contract": "0dce099c5d7b32ac2987ac1b5a8391ce85f410f8b76d3202c842e9fcf9869f4f",
-        "fe_export_words": "8030a3f08fc36284d3d992ea88d12bb4d0c7687e9cd381f157c0246746efa258",
-        "partial_carry": "2f4dc417e8db46f89bb6feceaa2b77368a7c29378c09c8272810bc6d80527e84",
-        "fe_add": "9c699dceae01311443e856d6871ba0c0b969ac9f29045e72f9e264b505773555",
-        "fe_sub": "108d05fabc1ec775d62cbcd61e45ba0d24208ae0180c471d779b9d8b23820dd0",
-        "fe_scale_pow2": "5cfd528d90ab206efcd1b695f3c886346183e01432b49e0118e676939aa19a25",
-        "reduce_wide": "b97263b5449e203e035f7bac90215540ff3b01509772b8a23bda9a4901828249",
-        "wide_mul_columns": "fd8cd95bcae702a467d0a3aa9f3294e412e23c97524bf46d6a4533b15ee41300",
-        "fe_mul": "02fb0b0738ea13ce891785bcf71eebecff8e988a7bafba9b9401d22e14473b5f",
-        "fe_square": "d347e1aad5314625c5161f5c498bbc6acb6d91edb8964d10e79a4fb7111ff117",
-        "fe_mul3_sum_diff": "6e10d71d32170c7dad16e887b3035599ced8b8690ac1dd1ad5b93c68318d4af3",
-        "subtract_scaled": "9937290dfbf198fd7adb7ba403279a49fb745cdf1f5d9b989f1865c89e90781c",
-        "fe_square_sub_scaled": "ddb9151a22253c54ca37860149128914d9a70e0af5242983d2dcb4f964cc8d28",
-        "fe_square_sum_sub_sum": "1748a196f681519aca1cf3be0ff5235a7f4d0e942594df8429affdcf048eae4f",
-        "fe_jacobian_double_y": "c09fa85cbeb8203077fe07b114fee08a165f9016d4bf633c99d37410796d0fd0",
-    },
-    "field.c": {
-        "fe_sub": "6a8e64c8ab02cf4903e4f2efbf0f12ace9d2be5392b7c8d07fcafc69a7cc6423",
-        "fe_scale_pow2": "ad337d4e7ef7f197730c6fe4bf4f9c7afe5e44d8ff97011dfdc9ebf8fd0b4fd0",
-        "fe_mul3_sum_diff": "95a2d51f5dd5daefcef18bb75b6cf42aba279058571dfe03133c94bced95b526",
-        "fe_square_sum_sub_sum": "e16221b2d0e1dc0a77d0c89dbc19426b1093877cb10054247a329c3004b14df8",
-        "fe_square_sub_scaled": "ed9e48ebe52bf47d521ef0e6a696bf84f43a4fa011d11b777abdcd93a98d1ce0",
-        "fe_jacobian_double_y": "c7b697a87e93032e4c5a1c4137f2c0167c428e1c98e0dc6717e5eda42b5f8cc9",
-        "fe_inverse": "b9aaf894f4ae15e0e6fad46c8c76e610201fe01d5de7983908ed4bead1391841",
-    },
-    "x86_64/field_words.h": {
-        "native_pack": "78d6293d5885cc9db86c64b91fc49f5ad71174523a305eed8a8daf41f8786510",
-        "native_unpack": "cdeb9de97855163239f803301db0399a8d899bde0e0076d91cacf2447c0ed845",
-    },
-    "limbs.h": {
-        "limbs_mask": "2594f1fa658668326f9b93046a7b732b3f09562162c3650e164f25397125bf95",
-        "limbs_add": "76f9a24d2f03a29bff181a3c883bf7a79040cf20a2ba908a48c895e250cbce71",
-        "limbs_sub": "c3b039ed280091483af531f689aa72d6e722d3b48e9f0b8dbfad3e57409a31dc",
-        "limbs_select_masked": "e9ec213880c07f3d3eb2b74843c2e45725fe6b0a8fd2caf0faead8e558781960",
-        "limbs_select": "76101c38590e13d2fee3fad65d56ea768aeb872b0c2ecd07292326f6c0245414",
-        "limbs_mul": "a122e506c2c97bdb578e88183d92c5f910499e40dd2016119a6d3a23e1f39e33",
-    },
-    "field.h": {
-    },
-    "scalar.h": {
-    },
-    "scalar.c": {
-        "scalar_reduce_once": "6a9a4a993c8bbe8e94aa42b3bf5796dc5aac49b87b63ee7b36b7c7b0b64775ce",
-        "scalar_montgomery_mul": "47122c087b5aedcdabbdcbf629afe6c8e5cae251c723a84ad9520c3e4df1f170",
-    },
-    "scalar_wide.inc": {
-        "scalar_unpack_wide": "4f86db30c955685e99d99e88967048ae5e7d07c704c841d8bdf1d88c80630201",
-        "scalar_montgomery_mul": "7041d58cef93702f873d558c2dbcba733ac4baef8904c3d75f0659960a80b6f0",
-    },
+    "clear.h": "c603b548a327d6c4073a625dc47237167350b141f39fa9f27694eab0761dc91a",
+    "field.c": "960863cbe579bdf6513ef4903dcb428bdaee65ffde01fa68a670d6498a021970",
+    "field.h": "95510770f5d05c52978cc2940a7dd2a6542def30f6ec60783d7b69e1f52592fd",
+    "field_portable.c": "71f13b67c548df2d489a010405db1faeec4bd13819eda894d83684f3a18d330b",
+    "field_wide.c": "360da6af08feb50c73532477a3f067168fa75ba468935d8805b094cef5429a47",
+    "limbs.h": "10999c2af7be8ffb156255934d35bb78857c623980e83fbb2e63ea8695c7ca88",
+    "scalar.c": "bd42ff48f6d65e6fa64a6e2cb2af90aaa12ac2df7dea25daa40a1b5269f2edf8",
+    "scalar.h": "22df203a73520db2e46f8eee2d19324d7fadb8a3fa446f8080ad55516e1f16dc",
+    "scalar_wide.inc": "bc7d14c36e02e3764ed9a75231792bc06848f64704050ec92001bcf01757308a",
+    "x86_64/field_words.h": "827df9297deabf064985f317284bd9475c9a95e1279d496a0ddc67c6e78ebf56",
 }
 
 
-def check_source_pins(sources):
-    for filename, pins in SOURCE_PINS.items():
-        for name, expected in pins.items():
-            actual = function_source(sources[filename], name)
-            require(actual == expected, f"{filename}:{name}: model source pin changed; review model correspondence")
+def check_source_pins(source):
+    for filename, expected in SOURCE_PINS.items():
+        actual = hashlib.sha256((source / filename).read_bytes()).hexdigest()
+        require(actual == expected, f"{filename}: model source pin changed; review model correspondence")
 
 
 def main():
@@ -736,14 +575,12 @@ def main():
         "wide_square_columns": (
             "WIDE_INLINE void wide_square_columns(uint128 out[WIDE_LIMBS], const uint64_t x[WIDE_LIMBS])", 9, 64, 128),
     })
-    sources = {file: (source / file).read_text() for file in set(SOURCE_PINS) | {"scalar.c", "scalar_wide.inc"}}
-    check_source_pins(sources)
-    check_constants(sources)
+    check_source_pins(source)
     check_field_boundaries()
     check_fused_identities()
     check_portable(portable)
     check_wide(wide)
-    check_scalar(sources["scalar.c"], sources["scalar_wide.inc"])
+    check_scalar((source / "scalar.c").read_text(), (source / "scalar_wide.inc").read_text())
 
 
 if __name__ == "__main__":
