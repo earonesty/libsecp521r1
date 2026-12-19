@@ -73,9 +73,10 @@ security report if a crash could be a vulnerability.
 The [optimized release workflow](../.github/workflows/release-evidence.yml)
 tests Linux x86-64 GCC and Clang Release builds with portable C, wide C
 and native assembly, with and without LTO. It runs differential and
-context/keypair clearing tests in the production configuration. An
-optimized static build with Memcheck annotations checks secret-dependent
-control flow and addresses. It records features visible to Memcheck,
+context/keypair clearing tests in both unannotated production static and
+shared configurations. A separate optimized static build with Memcheck
+annotations checks secret-dependent control flow and addresses.
+It records features visible to Memcheck,
 because Valgrind can mask features even when it emulates the instructions
 (for example ADX on Valgrind 3.22). The normal annotated test follows the
 visible CPU dispatch and also exercises the assembly inversion in native
@@ -112,6 +113,11 @@ Follow optimized stores and their destinations, including inlined
 establish erasure of internal temporaries. Record the exact binary hash,
 reviewed routines and findings in the release evidence. The workflow saves
 compiler settings, test logs, binary hashes and disassembly for inspection.
+For production static builds it records the archive hash and linked consumer
+disassembly, including the keypair, context, signing retry and API tests.
+It also saves disassembly of archives built without LTO.
+LTO archives can contain compiler intermediate representation, so inspect
+the final linked consumers to review machine-code erasure.
 
 Extend this procedure to the target platform, compiler, artifact type
 (static/shared) and optimization level being distributed. The hosted

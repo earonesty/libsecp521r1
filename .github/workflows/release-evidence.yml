@@ -44,27 +44,39 @@ jobs:
             -DCMAKE_INTERPROCEDURAL_OPTIMIZATION=${{ matrix.lto }} -DCMAKE_EXPORT_COMPILE_COMMANDS=ON \
             "${linker[@]}"
           cmake --build build --parallel 2
-          cmake -S . -B build-production -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=ON \
-            -DSECP521R1_FIELD_BACKEND=${{ matrix.build.backend }} -DSECP521R1_X86_64_ASM=${{ matrix.build.asm }} \
-            -DCMAKE_INTERPROCEDURAL_OPTIMIZATION=${{ matrix.lto }} -DCMAKE_EXPORT_COMPILE_COMMANDS=ON \
-            "${linker[@]}"
-          cmake --build build-production --parallel 2
+          for linkage in static shared; do
+            shared=OFF
+            if [ "$linkage" = shared ]; then
+              shared=ON
+            fi
+            directory="build-production-$linkage"
+            cmake -S . -B "$directory" -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS="$shared" \
+              -DSECP521R1_FIELD_BACKEND=${{ matrix.build.backend }} -DSECP521R1_X86_64_ASM=${{ matrix.build.asm }} \
+              -DCMAKE_INTERPROCEDURAL_OPTIMIZATION=${{ matrix.lto }} -DCMAKE_EXPORT_COMPILE_COMMANDS=ON \
+              "${linker[@]}"
+            cmake --build "$directory" --parallel 2
+          done
       - name: Check optimized secret operations and differential tests
         run: |
           if [ "${{ matrix.build.name }}" = native ]; then
             grep -qw bmi2 /proc/cpuinfo
             grep -qw adx /proc/cpuinfo
           fi
-          ctest --test-dir build-production --parallel 2 --output-on-failure
           ctest --test-dir build -R '^secp521r1\.ctime' --output-on-failure
-          valgrind --tool=memcheck --quiet --error-exitcode=1 build-production/test_api
-          valgrind --tool=memcheck --quiet --error-exitcode=1 build-production/test_context
+          for directory in build-production-static build-production-shared; do
+            ctest --test-dir "$directory" --parallel 2 --output-on-failure
+            for test in test_api test_context test_extrakeys; do
+              valgrind --tool=memcheck --quiet --error-exitcode=1 "$directory/$test"
+            done
+          done
       - name: Exercise production x86-64 dispatch with feature masks
         if: matrix.build.name == 'native'
         run: |
-          for cpu in max max,-adx max,-bmi2; do
-            for test in test_group test_api test_context test_ecdsa; do
-              qemu-x86_64 -cpu "$cpu" "build-production/$test"
+          for directory in build-production-static build-production-shared; do
+            for cpu in max max,-adx max,-bmi2; do
+              for test in test_group test_api test_context test_ecdsa test_extrakeys; do
+                qemu-x86_64 -cpu "$cpu" "$directory/$test"
+              done
             done
           done
       - name: Preserve exact configuration and optimized disassembly for review
@@ -77,14 +89,23 @@ jobs:
             lscpu
             valgrind --version
           } > evidence/environment.txt
-          for directory in build build-production; do
+          for directory in build build-production-static build-production-shared; do
             mkdir -p "evidence/$directory"
             for file in CMakeCache.txt compile_commands.json Testing/Temporary/LastTest.log; do
               if [ -f "$directory/$file" ]; then
                 cp "$directory/$file" "evidence/$directory/"
               fi
             done
-            for file in test_context test_ctime test_ctime_native test_native_guards test_ecdsa test_api libsecp521r1.so; do
+            # LTO archives may contain compiler IR instead of machine code.
+            # Record archive identity in both cases and inspect linked
+            # consumers below, after any link-time optimization.
+            if [ -f "$directory/libsecp521r1.a" ]; then
+              sha256sum "$directory/libsecp521r1.a" >> evidence/sha256.txt
+              if [ "${{ matrix.lto }}" = OFF ]; then
+                objdump -d "$directory/libsecp521r1.a" > "evidence/$directory/libsecp521r1.a.disassembly.txt"
+              fi
+            fi
+            for file in test_context test_ctime test_ctime_native test_native_guards test_ecdsa test_sign_retry test_extrakeys test_api libsecp521r1.so; do
               if [ -f "$directory/$file" ]; then
                 objdump -d "$directory/$file" > "evidence/$directory/$file.disassembly.txt"
                 sha256sum "$directory/$file" >> evidence/sha256.txt
