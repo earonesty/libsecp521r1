@@ -15,8 +15,8 @@ checkout, on a system with CMake and the OpenSSL 3 development package:
 
 ```sh
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF
-cmake --build build --parallel
-cmake --install build --prefix "$PWD/build/install"
+cmake --build build --config Release --parallel
+cmake --install build --config Release --prefix "$PWD/build/install"
 cmake -S tests/install -B build-example \
     -DCMAKE_PREFIX_PATH="$PWD/build/install" -DTEST_PKG_CONFIG=OFF
 cmake --build build-example --config Release --parallel
