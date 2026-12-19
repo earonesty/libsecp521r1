@@ -89,12 +89,32 @@ fingerprint and the certificate from an independently trusted, reviewed `main`
 commit. Keep that checkout when verifying or packaging a candidate tag.
 The candidate tag's own scripts or certificate cannot establish signer trust.
 
-On Linux, after the release preparation PR is approved and merged, create a
-signed version tag at that exact approved commit. For the initial release:
+Before creating the first version tag on GitHub, configure an active tag
+ruleset in the repository's Settings under Rulesets. Target version tags
+with the pattern `v[0-9]*.[0-9]*.[0-9]*`, enable **Restrict updates** and
+**Restrict deletions**, leave **Restrict creations** disabled, and leave
+the bypass list empty. Confirm that the ruleset is active, matches the intended release tag, has no exclusions for
+it, and permits creation of new version tags. GitHub provides these rules
+for public repositories on its Free plan. See the [GitHub ruleset setup
+and targeting instructions](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-rulesets/creating-rulesets-for-a-repository).
 
-```sh
-git tag -s -u 35CAF717AA45CDB7CABD9D68239E43AA632BF8BF \
-    -m "libsecp521r1 0.1.0" v0.1.0 <release-commit>
+Before pushing each version tag and again immediately before publication,
+inspect the effective repository ruleset to confirm that the tag is covered
+by active update and deletion restrictions with no bypass actors. Keep
+those rules enforced throughout publication and thereafter. Do not proceed
+with release publication if these protections are missing or if the ruleset
+can be bypassed. This protects the tag between verification and upload, since
+`gh release create --verify-tag` checks the tag's existence, while the signed
+object is authenticated by the independent verification steps. Repository
+administrators must preserve the ruleset during this process.
+
+Run the following commands in Bash on Linux. After the release preparation
+PR is approved and merged, create a signed version tag at that exact
+approved commit. For the initial release:
+
+```bash
+git tag -s -u '35CAF717AA45CDB7CABD9D68239E43AA632BF8BF!' \
+    -m "libsecp521r1 0.1.0" v0.1.0 "<release-commit>"
 tools/verify-release-tag.sh v0.1.0
 tools/package-release.sh v0.1.0 dist-0.1.0
 ```
@@ -110,7 +130,7 @@ attempt. The signing key may require interactive passphrase entry.
 
 Push the tag and dispatch independent verification from reviewed `main`:
 
-```sh
+```bash
 git push origin v0.1.0
 gh workflow run release-archive.yml --ref main -f release_tag=v0.1.0
 ```
@@ -122,10 +142,11 @@ object ID and signer against the packaging output. Tag-push CI alone does not
 establish signature trust. Immediately before publication, verify the exact
 asset signature and archive contents against the signed tag object, and check
 that the remote tag still has that same object ID. Only proceed if every check
-succeeds and the verification output matches the trusted workflow run:
+succeeds, effective tag protection is confirmed, and the verification output
+matches the trusted workflow run:
 
-```sh
-set -e
+```bash
+set -euo pipefail
 # Substitute the exact tag object ID from the trusted workflow's verify job.
 expected_tag_oid="<verified-tag-object-id>"
 archive=dist-0.1.0/libsecp521r1-0.1.0.tar.gz
@@ -136,21 +157,43 @@ test "$tag_oid" = "$expected_tag_oid"
 remote=$(git ls-remote --refs origin refs/tags/v0.1.0)
 read -r remote_oid remote_ref <<< "$remote"
 test "$remote_oid" = "$tag_oid"
+test "$remote_ref" = refs/tags/v0.1.0
 (cd dist-0.1.0 && sha256sum --check libsecp521r1-0.1.0.tar.gz.sha256)
 gh release create v0.1.0 --verify-tag --title "libsecp521r1 0.1.0" \
     --notes-file release-notes.md \
     dist-0.1.0/libsecp521r1-0.1.0.tar.gz \
     dist-0.1.0/libsecp521r1-0.1.0.tar.gz.asc \
     dist-0.1.0/libsecp521r1-0.1.0.tar.gz.sha256
+
+# Check the published tag and download the exact assets before announcing.
+remote=$(git ls-remote --refs origin refs/tags/v0.1.0)
+read -r remote_oid remote_ref <<< "$remote"
+test "$remote_oid" = "$expected_tag_oid"
+test "$remote_ref" = refs/tags/v0.1.0
+published=$(mktemp -d)
+gh release download v0.1.0 --pattern 'libsecp521r1-0.1.0.tar.gz*' --dir "$published"
+for file in "$archive" "$archive.asc" "$archive.sha256"; do
+    cmp -- "$file" "$published/$(basename -- "$file")"
+done
+verified=$(tools/verify-release-archive.sh v0.1.0 "$published/$(basename -- "$archive")")
+read -r tag_oid signer <<< "$verified"
+test "$tag_oid" = "$expected_tag_oid"
+test "$signer" = 35CAF717AA45CDB7CABD9D68239E43AA632BF8BF
+(cd "$published" && sha256sum --check libsecp521r1-0.1.0.tar.gz.sha256)
 ```
+
+Confirm all post-publication checks pass before announcing the release.
+If any check fails, investigate and resolve the discrepancy before directing
+users to the assets. Preserve published version tags.
 
 Use the published, signed tarball for distribution. From an independently
 trusted checkout of the reviewed verification tools and certificate, fetch the
 release tag without checking out its contents. Download the tarball and its
-`.asc` and `.sha256` files into a local directory and verify before building:
+`.asc` and `.sha256` files into a local directory and verify in Bash before
+building:
 
-```sh
-set -e
+```bash
+set -euo pipefail
 git fetch --no-tags origin refs/tags/v0.1.0:refs/tags/v0.1.0
 archive=/path/to/libsecp521r1-0.1.0.tar.gz
 verified=$(tools/verify-release-archive.sh v0.1.0 "$archive")
