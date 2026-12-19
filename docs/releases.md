@@ -127,6 +127,7 @@ set -euo pipefail
 release_repo=github.com/earonesty/libsecp521r1
 approved_commit="<full-approved-release-commit-id>"
 release_tag=v0.1.0
+output_dir="dist-${release_tag#v}"
 
 check_release_remote() {
     local fetch_url push_url url
@@ -155,7 +156,7 @@ verified=$(tools/verify-release-tag.sh "$release_tag")
 read -r tag_oid signer <<< "$verified"
 test "$signer" = 35CAF717AA45CDB7CABD9D68239E43AA632BF8BF
 test "$(git --no-replace-objects rev-parse --verify "$tag_oid^{commit}")" = "$approved_commit"
-tools/package-release.sh "$release_tag" "dist-${release_tag#v}" "$tag_oid"
+tools/package-release.sh "$release_tag" "$output_dir" "$tag_oid"
 ```
 
 The packaging script verifies the signed tag name, commit target and pinned
@@ -163,8 +164,11 @@ signer, resolves the tag object once, checks it against the approved tag
 object ID required above, creates an archive from that object,
 tests the exact archive in all four install configurations, and generates and
 verifies its detached signature and SHA-256 checksum. Record the printed tag
-object ID and signer for publication. Use a new output directory for each
-attempt. The signing key may require interactive passphrase entry. For each
+object ID and signer for publication. If packaging fails, resume with the
+same approved commit, release tag and verified tag object ID, set `output_dir`
+to a new directory and rerun the packaging command. Keep `output_dir` set to
+the successful attempt for publication. The signing key may require
+interactive passphrase entry. For each
 subsequent release, set `release_tag` to its version and use the same procedure
 to extract and verify only that version's finalized changelog entry.
 
@@ -194,7 +198,7 @@ check_release_remote
 # Substitute the exact tag object ID from the trusted workflow's verify job.
 expected_tag_oid="<verified-tag-object-id>"
 archive_name="libsecp521r1-${release_tag#v}.tar.gz"
-archive="dist-${release_tag#v}/$archive_name"
+archive="$output_dir/$archive_name"
 verified=$(tools/verify-release-archive.sh "$release_tag" "$archive")
 read -r tag_oid signer <<< "$verified"
 test "$signer" = 35CAF717AA45CDB7CABD9D68239E43AA632BF8BF
@@ -204,7 +208,7 @@ remote=$(git ls-remote --refs origin "refs/tags/$release_tag")
 read -r remote_oid remote_ref <<< "$remote"
 test "$remote_oid" = "$tag_oid"
 test "$remote_ref" = "refs/tags/$release_tag"
-(cd "dist-${release_tag#v}" && sha256sum --check "$archive_name.sha256")
+(cd "$output_dir" && sha256sum --check "$archive_name.sha256")
 test -s release-notes.md
 tools/release-notes.sh "$approved_commit" "$release_tag" | cmp - release-notes.md
 gh release create "$release_tag" --repo "$release_repo" --verify-tag --title "libsecp521r1 ${release_tag#v}" \
