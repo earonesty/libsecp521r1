@@ -68,6 +68,59 @@ valid linker-produced ELF artifact from a supported build. Replaying HOL Light,
 validating arbitrary malformed ELF files, and certifying the C compiler, linker
 and dynamic loader are outside the scope of this check.
 
+## Upstream proof replay evidence
+
+The pinned s2n-bignum commit has Git tree
+`6bcd0fd91a9d655267b53bd2b71623f2ca30a821`. The upstream
+[x86 proof job from run 48480778633](https://github.com/awslabs/s2n-bignum/actions/runs/48480778633/job/148927546782)
+successfully executed its full set of HOL Light proofs on merge commit
+`f9c4cc456ef9cd026ee89ebffd91e80a043830ea`, whose Git tree is identical
+to the pinned commit. The job's
+[proof timing artifact](https://github.com/awslabs/s2n-bignum/actions/runs/48480778633/artifacts/16377712219)
+records `proof_success=true`, with status `ok` for all 351 x86 targets.
+The three vendored routines have successful entries.
+
+| Target | Proof elapsed seconds |
+| --- | ---: |
+| `p521/bignum_inv_p521.correct` | 1,106.1 |
+| `p521/p521_jdouble.correct` | 1,942.1 |
+| `p521/p521_jmixadd.correct` | 1,884.8 |
+
+The artifact records HOL Light commit
+`a4e3638841f84c246c7fd58f092f1f2734a0514d`, OCaml 5.5.2,
+camlp5 8.05.03 and Ubuntu 22.04.5 on x86-64. The `timing.json`
+SHA-256 is
+`29787d9ac00e1cfaa3e975ecab58bd9f71ca775bd3029dfeb1ed18186b132c4a`.
+GitHub records the artifact archive SHA-256 as
+`e0ae3d4ea15976cc3b5c2f802b2c0bdadb8e09a4014cbaecee769af7779f9d52`.
+The timing artifact was retrieved while available. Its GitHub retention
+expires in March 2027.
+
+To reproduce selected upstream proof targets locally, use the upstream
+pinned [HOL Light setup script](https://github.com/awslabs/s2n-bignum/blob/aa59eba476b9f08fd1f09b6db5ede656f2f48eb0/tools/setup-hol-light.sh).
+On Linux x86-64 with initialized opam and the
+[upstream build dependencies](https://github.com/awslabs/s2n-bignum/blob/aa59eba476b9f08fd1f09b6db5ede656f2f48eb0/.github/actions/setup-hol-light/action.yml)
+installed, run the following in a new checkout.
+
+```sh
+git clone https://github.com/awslabs/s2n-bignum.git
+cd s2n-bignum
+git checkout --detach aa59eba476b9f08fd1f09b6db5ede656f2f48eb0
+test "$(git rev-parse 'HEAD^{tree}')" = 6bcd0fd91a9d655267b53bd2b71623f2ca30a821
+bash tools/setup-hol-light.sh "$PWD/hol-light"
+test "$(git -C hol-light rev-parse HEAD)" = a4e3638841f84c246c7fd58f092f1f2734a0514d
+make -C x86 fork-proofs HOLDIR="$PWD/hol-light" BUILD_JOBS=4 PROOF_JOBS=3 \
+  PROOF_OUTPUT="$PWD/proof-logs" \
+  PROOFS="p521/bignum_inv_p521 p521/p521_jdouble p521/p521_jmixadd"
+```
+
+The upstream runner prepares the native proof inputs, executes the selected
+proofs, checks the proof axioms and writes successful `.correct` logs to
+`proof-logs/x86/p521/`. The command can take substantial time and memory.
+The published upstream same-tree result provides replay evidence for the
+upstream proof scripts. The local library check independently verifies its
+assembled machine-code bytes against their pinned theorem inputs.
+
 ## Wrapper obligations
 
 The upstream subroutine theorems permit in-place output/input use because they
@@ -110,11 +163,13 @@ obligation for the production incomplete-add cutoff, conditional on the
 encoding, finite base and table invariants above. Existing differential,
 dispatch, sanitizer and timing checks remain important.
 
+The [arithmetic model checks](arithmetic-bounds.md) check the C field
+kernel algebra and range obligations and the scalar Montgomery schedule.
+
 A complete end-to-end machine-checked argument still needs the actual C
 call-site and memory-layout obligations, canonicalization and coordinate
 conversion proofs, the zero-inversion and infinity substitutions, odd-multiple
-table construction and projective blinding invariants, and modular correctness
-and accumulator bounds of the portable and wide C field kernels and scalar
-Montgomery reduction. The checks here make no additional claim about
-side-channel resistance or later modifications to code by a final consumer's
-linker.
+table construction and projective blinding invariants, and a formal
+C-semantics refinement proof of the arithmetic models. Side-channel testing
+and modifications by a final consumer's linker remain separate evidence
+requirements.
