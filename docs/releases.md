@@ -156,7 +156,15 @@ verified=$(tools/verify-release-tag.sh "$release_tag")
 read -r tag_oid signer <<< "$verified"
 test "$signer" = 35CAF717AA45CDB7CABD9D68239E43AA632BF8BF
 test "$(git --no-replace-objects rev-parse --verify "$tag_oid^{commit}")" = "$approved_commit"
-tools/package-release.sh "$release_tag" "$output_dir" "$tag_oid"
+package_attempt() {
+    packaged_output_dir=
+    if tools/package-release.sh "$release_tag" "$output_dir" "$tag_oid"; then
+        packaged_output_dir=$output_dir
+    else
+        echo 'Packaging failed; correct the problem and retry in a new output directory.' >&2
+    fi
+}
+package_attempt
 ```
 
 The packaging script verifies the signed tag name, commit target and pinned
@@ -165,9 +173,11 @@ object ID required above, creates an archive from that object,
 tests the exact archive in all four install configurations, and generates and
 verifies its detached signature and SHA-256 checksum. Record the printed tag
 object ID and signer for publication. If packaging fails, resume with the
-same approved commit, release tag and verified tag object ID, set `output_dir`
-to a new directory and rerun the packaging command. Keep `output_dir` set to
-the successful attempt for publication. The signing key may require
+same Bash session with the same approved commit, release tag and verified tag
+object ID. Set `output_dir` to a new directory and rerun `package_attempt`.
+The function records the successful output directory and leaves the session
+available for a retry. Keep `output_dir` set to that successful attempt for
+publication. The signing key may require
 interactive passphrase entry. For each
 subsequent release, set `release_tag` to its version and use the same procedure
 to extract and verify only that version's finalized changelog entry.
@@ -176,6 +186,8 @@ Push the verified tag object and dispatch independent verification from
 reviewed `main`:
 
 ```bash
+test -n "$packaged_output_dir"
+test "$output_dir" = "$packaged_output_dir"
 check_release_remote
 test "$(git --no-replace-objects rev-parse --verify "refs/tags/$release_tag^{tag}")" = "$tag_oid"
 git push origin "$tag_oid:refs/tags/$release_tag"
@@ -194,6 +206,8 @@ matches the trusted workflow run:
 
 ```bash
 set -euo pipefail
+test -n "$packaged_output_dir"
+test "$output_dir" = "$packaged_output_dir"
 check_release_remote
 # Substitute the exact tag object ID from the trusted workflow's verify job.
 expected_tag_oid="<verified-tag-object-id>"
