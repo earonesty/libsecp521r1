@@ -85,6 +85,9 @@ git -c tar.umask=0002 archive --format=tar.gz --prefix=libsecp521r1/ "$1" > "$ex
 cmp "$expected" "$5"
 CHECKER
 chmod +x "$tmp/bin/git" "$tools/check-release-archive.sh"
+reject "$tools/package-release.sh" v0.1.0 "$tmp/missing-object"
+reject "$tools/package-release.sh" v0.1.0 "$tmp/empty-object" ''
+[[ ! -e "$tmp/missing-object" && ! -e "$tmp/empty-object" ]]
 reject "$tools/package-release.sh" v0.1.0 "$tmp/wrong-object" "$moved"
 [[ ! -e "$tmp/wrong-object" ]]
 PATH="$tmp/bin:$PATH" "$tools/package-release.sh" v0.1.0 "$tmp/dist" "$original"

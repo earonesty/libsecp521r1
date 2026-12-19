@@ -21,6 +21,7 @@ jobs:
           ref: ${{ github.sha }}
           persist-credentials: false
       - run: tests/release_signing.sh
+      - run: tests/release_notes.sh
   verify:
     if: github.event_name == 'workflow_dispatch' && inputs.release_tag != ''
     runs-on: ubuntu-24.04
