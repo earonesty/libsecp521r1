@@ -8,6 +8,8 @@ operations through a C99 API. The library builds and runs without OpenSSL.
 
 From a checkout, build and install with CMake 3.22 or newer and a C99
 compiler. Add `-DBUILD_SHARED_LIBS=ON` for a shared library.
+The project is [MIT licensed](LICENSE). See the [release contract](docs/releases.md)
+and [changelog](CHANGELOG.md) for versioning and compatibility.
 
 ```sh
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF
@@ -20,6 +22,11 @@ CMake target `secp521r1::secp521r1`. The installation also provides the
 `libsecp521r1` pkg-config module.
 
 ## Use the API
+
+Start with the [secure integration guide](docs/integration.md) and its
+[randomized-context example](examples/secure.c). The
+[compatibility guide](docs/compatibility.md) describes P-521 and protocol
+encoding conventions and differences from libsecp256k1.
 
 - [Public-key example](examples/pubkey.c) creates a key and serializes it in compressed SEC 1 format. The API also supports uncompressed keys, comparison, sorting, combination, and public and private key tweaks.
 - [ECDH example](examples/ecdh.c) exchanges compressed public keys and checks the shared x coordinate against a known answer. Pass the raw output through your authenticated protocol's key derivation function, or supply one as a callback.

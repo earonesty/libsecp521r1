@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.22)
-project(libsecp521r1 VERSION 0.0.0 LANGUAGES C)
+project(libsecp521r1 VERSION 0.1.0 LANGUAGES C)
 
 include(CTest)
 include(GNUInstallDirs)
@@ -120,6 +120,10 @@ foreach(target IN ITEMS secp521r1_arithmetic secp521r1_group secp521r1)
         $<$<COMPILE_LANG_AND_ID:C,GNU,Clang,AppleClang>:-Wall;-Wextra;-Wconversion;-Wshadow;-Wpedantic>)
 endforeach()
 
+install(FILES LICENSE DESTINATION "${CMAKE_INSTALL_DATADIR}/licenses/libsecp521r1")
+install(FILES licenses/libsecp256k1-MIT.txt
+    DESTINATION "${CMAKE_INSTALL_DATADIR}/licenses/libsecp521r1")
+
 install(TARGETS secp521r1 EXPORT secp521r1-targets
     ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR}
     LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR}
@@ -196,6 +200,11 @@ if(BUILD_TESTING)
         add_test(NAME secp521r1.${suite} COMMAND test_${suite})
     endforeach()
     target_link_libraries(test_group PRIVATE secp521r1_group)
+    if(x86_64_asm)
+        add_executable(test_native_guards tests/native_guards.c)
+        target_link_libraries(test_native_guards PRIVATE secp521r1_arithmetic secp521r1_group OpenSSL::Crypto)
+        add_test(NAME secp521r1.native_guards COMMAND test_native_guards)
+    endif()
     target_include_directories(test_group_exhaustive PRIVATE tests)
     target_compile_definitions(test_group_exhaustive PRIVATE SECP521R1_TEST_EXHAUSTIVE)
     if(field_backend STREQUAL "wide")
@@ -218,6 +227,9 @@ if(BUILD_TESTING)
     add_executable(test_ecdsa tests/ecdsa.c)
     target_link_libraries(test_ecdsa PRIVATE secp521r1 OpenSSL::Crypto)
     add_test(NAME secp521r1.ecdsa COMMAND test_ecdsa)
+    add_executable(test_interop tests/interop.c)
+    target_link_libraries(test_interop PRIVATE secp521r1 OpenSSL::Crypto)
+    add_test(NAME secp521r1.interop COMMAND test_interop)
     add_executable(test_sign_retry tests/sign_retry.c)
     target_link_libraries(test_sign_retry PRIVATE secp521r1 OpenSSL::Crypto)
     add_test(NAME secp521r1.sign_retry COMMAND test_sign_retry)
@@ -238,6 +250,7 @@ if(BUILD_TESTING)
             target_link_libraries(${target} PRIVATE secp521r1)
             target_link_options(${target} PRIVATE -fsanitize=fuzzer)
         endforeach()
+        target_link_libraries(fuzz_operations PRIVATE OpenSSL::Crypto)
         add_test(NAME secp521r1.fuzz_encodings COMMAND "${Python3_EXECUTABLE}"
             "${CMAKE_CURRENT_SOURCE_DIR}/tools/fuzz-encodings.py" $<TARGET_FILE:fuzz_encodings>
             -seed=521 -runs=12000)
@@ -263,6 +276,9 @@ if(BUILD_TESTING)
         target_include_directories(secp521r1 SYSTEM PRIVATE "${VALGRIND_INCLUDE_DIR}")
         target_compile_definitions(secp521r1 PRIVATE SECP521R1_MEMCHECK)
         add_executable(test_ctime tests/ctime.c)
+        if(x86_64_asm)
+            target_compile_definitions(test_ctime PRIVATE SECP521R1_CTIME_NATIVE_BUILD)
+        endif()
         target_include_directories(test_ctime SYSTEM PRIVATE "${VALGRIND_INCLUDE_DIR}")
         target_link_libraries(test_ctime PRIVATE secp521r1_arithmetic secp521r1_group secp521r1)
         add_test(NAME secp521r1.ctime COMMAND "${VALGRIND_EXECUTABLE}"
