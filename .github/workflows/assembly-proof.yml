@@ -38,4 +38,7 @@ jobs:
               library="$build/libsecp521r1.a"
             fi
             /usr/bin/python3 tools/check-assembly-proof.py "$library"
+            if [ "$shared" = ON ]; then
+              /usr/bin/python3 tests/assembly_proof_relocations.py "$library"
+            fi
           done

@@ -10,6 +10,7 @@ import subprocess
 import sys
 
 from elftools.elf.elffile import ELFFile
+from elftools.elf.enums import ENUM_RELOC_TYPE_x64
 
 
 UPSTREAM = "aa59eba476b9f08fd1f09b6db5ede656f2f48eb0"
@@ -31,6 +32,28 @@ ROUTINES = {
         "46caef22421f84d2a3775ebd2a6a0ff15ea7a2ed55773220e812d44de44ff2f8",
         "6bfae9b87e063c6609406b4d67b079fdda8811fec5057b7bf224a7e116dcee7d",
     ),
+}
+
+
+# Fixed write widths for supported dynamic relocations in the AMD64 LP64 ABI.
+# COPY has a symbol-dependent write length and is deliberately unsupported.
+DYNAMIC_RELOCATION_WIDTHS = {
+    ENUM_RELOC_TYPE_x64[name]: width
+    for name, width in (
+        ("R_X86_64_NONE", 0),
+        ("R_X86_64_64", 8),
+        ("R_X86_64_PC32", 4),
+        ("R_X86_64_GLOB_DAT", 8),
+        ("R_X86_64_JUMP_SLOT", 8),
+        ("R_X86_64_RELATIVE", 8),
+        ("R_X86_64_32", 4),
+        ("R_X86_64_32S", 4),
+        ("R_X86_64_DTPMOD64", 8),
+        ("R_X86_64_DTPOFF64", 8),
+        ("R_X86_64_TPOFF64", 8),
+        ("R_X86_64_TLSDESC", 16),
+        ("R_X86_64_IRELATIVE", 8),
+    )
 }
 
 
@@ -126,9 +149,13 @@ def check_elf(label, elf, expected_type, found):
                         f"{label}: packed relative relocations are unsupported")
                 address = section["sh_addr"]
                 end = address + section["sh_size"]
-                require(all(not address <= relocation["r_offset"] < end
-                            for relocation in relocation_section.iter_relocations()),
-                        f"{label}: relocation targets executable section for {name}")
+                for relocation in relocation_section.iter_relocations():
+                    kind = relocation["r_info_type"]
+                    width = DYNAMIC_RELOCATION_WIDTHS.get(kind)
+                    require(width is not None, f"{label}: unsupported dynamic relocation type {kind}")
+                    offset = relocation["r_offset"]
+                    require(width == 0 or offset + width <= address or offset >= end,
+                            f"{label}: relocation overlaps executable section for {name}")
         found.add(name)
         print(f"{label}: {name} ({size} bytes) matches HOL Light input")
 
