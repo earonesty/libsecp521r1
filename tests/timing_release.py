@@ -17,7 +17,29 @@ with patch.object(sys, "dont_write_bytecode", True):
     spec.loader.exec_module(timing)
 
 
-def check_status(status, failure):
+class DiagnosticStream(io.StringIO):
+    def __init__(self, failure):
+        super().__init__()
+        self.failure = failure
+        self.failed = False
+
+    def write(self, text):
+        if self.failure == "write":
+            self.failed = True
+            raise BrokenPipeError("injected stderr write failure")
+        if self.failure == "closed":
+            self.failed = True
+            raise ValueError("injected closed stderr")
+        return super().write(text)
+
+    def flush(self):
+        if self.failure == "flush":
+            self.failed = True
+            raise OSError("injected stderr flush failure")
+        return super().flush()
+
+
+def check_status(status, failure, stderr_failure):
     with tempfile.TemporaryDirectory() as directory:
         root = Path(directory)
         collector = root / "collector"
@@ -47,7 +69,7 @@ def check_status(status, failure):
                 raise OSError("injected screening failure")
             return subprocess.CompletedProcess(command, status)
 
-        stderr = io.StringIO()
+        stderr = DiagnosticStream(stderr_failure)
         with patch.object(sys, "argv", arguments), patch.object(Path, "open", open_file), \
              patch.object(timing, "host_snapshot", snapshot), \
              patch.object(subprocess, "run", run), \
@@ -57,19 +79,30 @@ def check_status(status, failure):
                 try:
                     timing.main()
                 except OSError as error:
-                    assert str(error) == "injected screening failure"
+                    if str(error) != "injected screening failure":
+                        raise AssertionError(f"Screening error was replaced: {error}") from error
                 else:
                     raise AssertionError("Screening error was suppressed")
             else:
-                assert timing.main() == status
+                result = timing.main()
+                if result != status:
+                    raise AssertionError(f"Expected status {status}, got {result}")
         if failure is None:
-            assert "End CPU 0" in (output / "environment.txt").read_text()
-            assert stderr.getvalue() == ""
+            if "End CPU 0" not in (output / "environment.txt").read_text():
+                raise AssertionError("End snapshot missing")
+            if stderr.getvalue() or stderr.failed:
+                raise AssertionError("Unexpected end snapshot warning")
+        elif stderr_failure is not None:
+            if not stderr.failed:
+                raise AssertionError(f"Expected injected stderr {stderr_failure} failure")
         else:
-            assert "timing evidence is incomplete" in stderr.getvalue()
-            assert f"injected {failure} failure" in stderr.getvalue()
+            if "timing evidence is incomplete" not in stderr.getvalue():
+                raise AssertionError("Missing incomplete evidence warning")
+            if f"injected {failure} failure" not in stderr.getvalue():
+                raise AssertionError("Missing snapshot failure detail")
 
 
 for status in (0, 1, 2, None):
     for failure in (None, "open", "write"):
-        check_status(status, failure)
+        for stderr_failure in (None, "write", "flush", "closed"):
+            check_status(status, failure, stderr_failure)
