@@ -28,6 +28,7 @@ static void scalar_reduce_once(scalar *out, const uint32_t *a) {
     uint32_t borrow = limbs_sub(reduced.limb, a, order.limb);
 
     limbs_select(out->limb, reduced.limb, a, borrow);
+    secure_clear(&reduced, sizeof(reduced));
 }
 
 #ifdef SECP521R1_WIDE_SCALAR
@@ -63,6 +64,7 @@ static void scalar_montgomery_mul(scalar *out, const scalar *a, const scalar *b)
     /* a*b < R*n and the sum of the correction rows is < R*n.
      * Consequently, the high half is < 2n and the final carry is zero. */
     scalar_reduce_once(out, product + LIMB_COUNT);
+    secure_clear(product, sizeof(product));
 }
 #endif
 
@@ -77,6 +79,8 @@ uint32_t scalar_decode_reduce_check(scalar *out, const uint8_t bytes[SCALAR_BYTE
     limbs_decode(raw.limb, bytes);
     valid = limbs_sub(difference.limb, raw.limb, order.limb);
     scalar_montgomery_mul(out, &raw, &r_squared);
+    secure_clear(&difference, sizeof(difference));
+    secure_clear(&raw, sizeof(raw));
     return valid;
 }
 
@@ -92,6 +96,7 @@ void scalar_decode_reduce(scalar *out, const uint8_t bytes[SCALAR_BYTES]) {
 
     limbs_decode(raw.limb, bytes);
     scalar_montgomery_mul(out, &raw, &r_squared);
+    secure_clear(&raw, sizeof(raw));
 }
 
 void scalar_encode(uint8_t bytes[SCALAR_BYTES], const scalar *a) {
@@ -99,6 +104,7 @@ void scalar_encode(uint8_t bytes[SCALAR_BYTES], const scalar *a) {
 
     scalar_montgomery_mul(&raw, a, &one);
     limbs_encode(bytes, raw.limb);
+    secure_clear(&raw, sizeof(raw));
 }
 
 void scalar_encode_plus_order(uint8_t bytes[SCALAR_BYTES], const scalar *a) {
@@ -107,6 +113,7 @@ void scalar_encode_plus_order(uint8_t bytes[SCALAR_BYTES], const scalar *a) {
     scalar_montgomery_mul(&raw, a, &one);
     limbs_add(raw.limb, raw.limb, order.limb, UINT32_MAX);
     limbs_encode(bytes, raw.limb);
+    secure_clear(&raw, sizeof(raw));
 }
 
 void scalar_encode_blinded(uint8_t bytes[SCALAR_BLINDED_BYTES], const scalar *a,
@@ -146,6 +153,7 @@ void scalar_add(scalar *out, const scalar *a, const scalar *b) {
 
     limbs_add(sum.limb, a->limb, b->limb, UINT32_MAX);
     scalar_reduce_once(out, sum.limb);
+    secure_clear(&sum, sizeof(sum));
 }
 
 void scalar_sub(scalar *out, const scalar *a, const scalar *b) {
@@ -236,9 +244,13 @@ uint32_t scalar_is_zero(const scalar *a) {
 
 uint32_t scalar_is_high(const scalar *a) {
     scalar raw, difference;
+    uint32_t high;
 
     scalar_montgomery_mul(&raw, a, &one);
-    return limbs_sub(difference.limb, raw.limb, high_threshold.limb) ^ 1u;
+    high = limbs_sub(difference.limb, raw.limb, high_threshold.limb) ^ 1u;
+    secure_clear(&difference, sizeof(difference));
+    secure_clear(&raw, sizeof(raw));
+    return high;
 }
 
 void scalar_select(scalar *out, const scalar *a, const scalar *b, uint32_t flag) {
