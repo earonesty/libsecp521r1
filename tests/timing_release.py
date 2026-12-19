@@ -1,8 +1,9 @@
 """Check release timing status and end-snapshot error handling deterministically."""
 
-from contextlib import redirect_stderr, redirect_stdout
+from contextlib import nullcontext, redirect_stdout
 import importlib.util
 import io
+import os
 from pathlib import Path
 import subprocess
 import sys
@@ -17,29 +18,7 @@ with patch.object(sys, "dont_write_bytecode", True):
     spec.loader.exec_module(timing)
 
 
-class DiagnosticStream(io.StringIO):
-    def __init__(self, failure):
-        super().__init__()
-        self.failure = failure
-        self.failed = False
-
-    def write(self, text):
-        if self.failure == "write":
-            self.failed = True
-            raise BrokenPipeError("injected stderr write failure")
-        if self.failure == "closed":
-            self.failed = True
-            raise ValueError("injected closed stderr")
-        return super().write(text)
-
-    def flush(self):
-        if self.failure == "flush":
-            self.failed = True
-            raise OSError("injected stderr flush failure")
-        return super().flush()
-
-
-def check_status(status, failure, stderr_failure):
+def check_status(status, failure, stderr_failure, real_stderr=False):
     with tempfile.TemporaryDirectory() as directory:
         root = Path(directory)
         collector = root / "collector"
@@ -69,12 +48,27 @@ def check_status(status, failure, stderr_failure):
                 raise OSError("injected screening failure")
             return subprocess.CompletedProcess(command, status)
 
-        stderr = DiagnosticStream(stderr_failure)
+        diagnostics = []
+
+        def write_diagnostic(fd, message):
+            if fd != 2:
+                raise AssertionError(f"Expected standard error descriptor, got {fd}")
+            diagnostics.append(message)
+            if stderr_failure == "broken_pipe":
+                raise BrokenPipeError("injected stderr pipe failure")
+            if stderr_failure == "closed":
+                raise OSError("injected closed stderr")
+            return len(message)
+
+        writer = nullcontext() if real_stderr else patch.object(os, "write", write_diagnostic)
         with patch.object(sys, "argv", arguments), patch.object(Path, "open", open_file), \
              patch.object(timing, "host_snapshot", snapshot), \
              patch.object(subprocess, "run", run), \
              patch.object(subprocess, "check_output", return_value="[0]\n"), \
-             redirect_stdout(io.StringIO()), redirect_stderr(stderr):
+             redirect_stdout(io.StringIO()), writer:
+            if real_stderr:
+                # Leave stderr untouched through interpreter shutdown.
+                return timing.main()
             if status is None:
                 try:
                     timing.main()
@@ -90,19 +84,48 @@ def check_status(status, failure, stderr_failure):
         if failure is None:
             if "End CPU 0" not in (output / "environment.txt").read_text():
                 raise AssertionError("End snapshot missing")
-            if stderr.getvalue() or stderr.failed:
+            if diagnostics:
                 raise AssertionError("Unexpected end snapshot warning")
-        elif stderr_failure is not None:
-            if not stderr.failed:
-                raise AssertionError(f"Expected injected stderr {stderr_failure} failure")
         else:
-            if "timing evidence is incomplete" not in stderr.getvalue():
+            if len(diagnostics) != 1:
+                raise AssertionError("Expected one best-effort diagnostic write")
+            warning = diagnostics[0].decode("utf-8")
+            if "timing evidence is incomplete" not in warning:
                 raise AssertionError("Missing incomplete evidence warning")
-            if f"injected {failure} failure" not in stderr.getvalue():
+            if f"injected {failure} failure" not in warning:
                 raise AssertionError("Missing snapshot failure detail")
 
 
-for status in (0, 1, 2, None):
-    for failure in (None, "open", "write"):
-        for stderr_failure in (None, "write", "flush", "closed"):
-            check_status(status, failure, stderr_failure)
+def check_process_exit(status, failure):
+    reader, writer = os.pipe()
+    # A pipe with no reader fails writes immediately and deterministically.
+    os.close(reader)
+    try:
+        command = [sys.executable, *(["-O"] * sys.flags.optimize), str(Path(__file__).resolve()),
+                   "--broken-stderr-child", str(status), failure]
+        result = subprocess.run(command, stdout=subprocess.PIPE, stderr=writer, text=True)
+    finally:
+        os.close(writer)
+    if result.stdout != f"Screening returned {status}\n":
+        raise AssertionError("Screening failed to return the expected result before shutdown")
+    if result.returncode != status:
+        raise AssertionError(f"Broken stderr changed process exit {status} to {result.returncode}")
+
+
+def main():
+    if len(sys.argv) == 4 and sys.argv[1] == "--broken-stderr-child":
+        status = check_status(int(sys.argv[2]), sys.argv[3], None, real_stderr=True)
+        print(f"Screening returned {status}", flush=True)
+        return status
+    for status in (0, 1, 2, None):
+        for failure in (None, "open", "write"):
+            for stderr_failure in (None, "broken_pipe", "closed"):
+                check_status(status, failure, stderr_failure)
+    for status in (0, 1, 2):
+        for failure in ("open", "write"):
+            check_process_exit(status, failure)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

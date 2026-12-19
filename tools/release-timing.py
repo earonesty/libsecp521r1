@@ -93,11 +93,12 @@ def main():
             with environment.open("a") as file:
                 host_snapshot(file, args.cpu, "End")
         except OSError as error:
+            warning = f"Warning: timing evidence is incomplete; failed to record end host conditions: {error}\n"
             try:
-                print(f"Warning: timing evidence is incomplete; failed to record end host conditions: {error}",
-                      file=sys.stderr, flush=True)
-            except (OSError, ValueError):
-                # Diagnostic I/O is best effort and must preserve the screening outcome.
+                # Write directly to standard error so interpreter shutdown
+                # cannot retry a failed buffered diagnostic and replace the status.
+                os.write(2, warning.encode("utf-8", errors="backslashreplace"))
+            except OSError:
                 pass
     return status
 
