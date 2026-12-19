@@ -56,6 +56,14 @@ def main():
         ("field.h", "typedef struct {\n    uint64_t limb[FE_WIDE_LIMBS];\n} fe;",
          "typedef struct {\n#define uint64_t uint32_t\n    uint64_t limb[FE_WIDE_LIMBS];"
          "\n#undef uint64_t\n} fe;", pin),
+        ("group.c", "fe_mul(&entry->y, &entry->y, &factor3);",
+         "fe_mul(&entry->y, &entry->y, &factor2);", pin),
+        ("group.c", "fe_mul(&sum->z, &a->z, ratio);",
+         "fe_mul(&sum->z, &a->z, &h);", pin),
+        ("scalar.c", "bytes[SCALAR_BLINDED_BYTES - 1 - i] =",
+         "bytes[i] =", pin),
+        ("x86_64/group_native.inc", "negative & UINT64_C(0x1ff)",
+         "negative & UINT64_C(0xff)", pin),
         # Every handwritten edit requires review, even if it is benign.
         ("field_portable.c", "}\n\nenum { PACKED_HALF_LIMBS",
          "}/*\n\n*/enum { PACKED_HALF_LIMBS", pin),

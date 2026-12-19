@@ -532,11 +532,206 @@ def check_field_boundaries():
         require((1 & ~keep) == zero, "native zero-to-one substitution")
 
 
+def power(poly, exponent):
+    result = Counter({(): 1})
+    for _ in range(exponent):
+        result = mul(result, poly)
+    return result
+
+
+def polynomial_equal(left, right, label):
+    require(not add(left, scale(right, -1)), label + ": polynomial mismatch")
+
+
+def check_group_models():
+    # Independent affine variables and nonzero projective scales. The
+    # identities below are exact over the polynomial ring, before taking
+    # residues modulo p. Field operation correctness and the P-521 group
+    # order are hypotheses of this model.
+    x, y, z, x2, y2, z2, curve_b, scale_factor = [
+        Counter({(i,): 1}) for i in range(8)
+    ]
+
+    def homogeneous_curve(xh, yh, zh):
+        return add(mul(power(yh, 2), zh), scale(power(xh, 3), -1),
+                   scale(mul(xh, power(zh, 2)), 3), scale(mul(curve_b, power(zh, 3)), -1))
+
+    def jacobian_curve(xj, yj, zj):
+        return add(power(yj, 2), scale(power(xj, 3), -1),
+                   scale(mul(xj, power(zj, 4)), 3), scale(mul(curve_b, power(zj, 6)), -1))
+
+    # Homogeneous -> Jacobian (X*Z,Y*Z^2,Z) and back (X*Z,Y,Z^3).
+    # Cross multiplication verifies the affine coordinate equality
+    # whenever Z is nonzero. The curve equations differ by powers of Z.
+    xj, yj = mul(x, z), mul(y, power(z, 2))
+    polynomial_equal(mul(xj, z), mul(x, power(z, 2)), "homogeneous-to-Jacobian x")
+    polynomial_equal(mul(yj, z), mul(y, power(z, 3)), "homogeneous-to-Jacobian y")
+    polynomial_equal(jacobian_curve(xj, yj, z), mul(homogeneous_curve(x, y, z), power(z, 3)),
+                     "homogeneous-to-Jacobian curve")
+    xh, yh, zh = mul(x, z), y, power(z, 3)
+    polynomial_equal(mul(xh, power(z, 2)), mul(x, zh), "Jacobian-to-homogeneous x")
+    polynomial_equal(mul(yh, power(z, 3)), mul(y, zh), "Jacobian-to-homogeneous y")
+    polynomial_equal(homogeneous_curve(xh, yh, zh), mul(jacobian_curve(x, y, z), power(z, 3)),
+                     "Jacobian-to-homogeneous curve")
+    polynomial_equal(homogeneous_curve(mul(x, scale_factor), mul(y, scale_factor), mul(z, scale_factor)),
+                     mul(homogeneous_curve(x, y, z), power(scale_factor, 3)), "homogeneous rescaling")
+    zero, one = Counter(), Counter({(): 1})
+    polynomial_equal(homogeneous_curve(zero, one, zero), zero, "homogeneous infinity")
+    polynomial_equal(jacobian_curve(one, one, zero), zero, "Jacobian infinity")
+    # The infinity substitutions use these two representations, and
+    # five doublings of a finite order-n substitute remain finite
+    # because each coefficient 2^i is below n.
+    require(all(1 << i < N for i in range(1, 6)), "native doubling substitute order")
+
+    # dbl-2001-b compared with the affine tangent formula. Affine
+    # coordinates x,y are kept symbolic and (X,Y,Z)=(xZ²,yZ³,Z).
+    xj, yj = mul(x, power(z, 2)), mul(y, power(z, 3))
+    delta, gamma = power(z, 2), power(yj, 2)
+    beta = mul(xj, gamma)
+    alpha = scale(mul(add(xj, delta), add(xj, scale(delta, -1))), 3)
+    zd = add(power(add(yj, z), 2), scale(gamma, -1), scale(delta, -1))
+    xd = add(power(alpha, 2), scale(beta, -8))
+    yd = add(mul(alpha, add(scale(beta, 4), scale(xd, -1))), scale(power(gamma, 2), -8))
+    tangent_num = scale(add(power(x, 2), Counter({(): -1})), 3)
+    tangent_den = scale(y, 2)
+    xd_num = add(power(tangent_num, 2), scale(mul(x, power(tangent_den, 2)), -2))
+    yd_num = add(mul(tangent_num, add(mul(x, power(tangent_den, 2)), scale(xd_num, -1))),
+                 scale(mul(y, power(tangent_den, 3)), -1))
+    polynomial_equal(zd, mul(tangent_den, power(z, 4)), "Jacobian doubling denominator")
+    polynomial_equal(xd, mul(xd_num, power(z, 8)), "Jacobian doubling x")
+    polynomial_equal(yd, mul(yd_num, power(z, 12)), "Jacobian doubling y")
+
+    # add-1998-cmo-2 compared with the independent affine secant
+    # formula, including the effective affine path that divides the
+    # accumulator denominator by the table's shared denominator.
+    secant_num, secant_den = add(y2, scale(y, -1)), add(x2, scale(x, -1))
+    xa_num = add(power(secant_num, 2), scale(mul(add(x, x2), power(secant_den, 2)), -1))
+    ya_num = add(mul(secant_num, add(mul(x, power(secant_den, 2)), scale(xa_num, -1))),
+                 scale(mul(y, power(secant_den, 3)), -1))
+    for affine in (False, True):
+        if affine:
+            # In this path write Z1 = z*C and az=Z1/C=z. The
+            # nonzero C and its inverse justify that substitution.
+            denominator = mul(z, z2)
+            az = z
+            xj, yj = mul(x, power(denominator, 2)), mul(y, power(denominator, 3))
+            u1, s1 = xj, yj
+            multiplier = denominator
+        else:
+            denominator, az = z, z
+            xj, yj = mul(x, power(z, 2)), mul(y, power(z, 3))
+            u1, s1 = mul(xj, power(z2, 2)), mul(yj, power(z2, 3))
+            multiplier = mul(z, z2)
+        xj2, yj2 = mul(x2, power(z2, 2)), mul(y2, power(z2, 3))
+        h = add(mul(xj2, power(az, 2)), scale(u1, -1))
+        r = add(mul(yj2, power(az, 3)), scale(s1, -1))
+        hh, hhh = power(h, 2), power(h, 3)
+        v = mul(u1, hh)
+        xa = add(power(r, 2), scale(v, -2), scale(hhh, -1))
+        ya = add(mul(r, add(v, scale(xa, -1))), scale(mul(s1, hhh), -1))
+        ratio = h if affine else mul(h, z2)
+        za = mul(denominator, ratio)
+        label = "shared-denominator mixed addition" if affine else "general Jacobian addition"
+        polynomial_equal(za, mul(secant_den, power(multiplier, 3)), label + " denominator")
+        polynomial_equal(xa, mul(xa_num, power(multiplier, 6)), label + " x")
+        polynomial_equal(ya, mul(ya_num, power(multiplier, 9)), label + " y")
+
+    # For a finite order-n base, the step 2P and odd-multiple walk
+    # P,3P,...,31P never hit infinity or an equal/opposite pair.
+    # Their cached doubles also stay finite. Since n is odd, no finite
+    # order-n point can have y=0. The secant denominator is nonzero
+    # for unequal/nonopposite points on the curve.
+    require(N & 1 and N > 62, "odd-multiple order bound")
+    coefficients = list(range(1, 32, 2))
+    for coefficient in coefficients:
+        require(coefficient % N and (2 * coefficient) % N, "odd-multiple finite double")
+    for previous in coefficients[:-1]:
+        require((previous - 2) % N and (previous + 2) % N, "odd-multiple nonexceptional addition")
+
+    # Each walk denominator is Z_i = Z_0 * R_1 * ... * R_i.
+    # The actual backward running product F_i of remaining ratios
+    # must satisfy Z_i*F_i=C at the final common denominator.
+    ratios = [Counter({(8 + i,): 1}) for i in range(15)]
+    denominators = [z]
+    for ratio in ratios:
+        denominators.append(mul(denominators[-1], ratio))
+    common = denominators[-1]
+    factor = Counter({(): 1})
+    for i in reversed(range(16)):
+        polynomial_equal(mul(denominators[i], factor), common, "odd-table common denominator")
+        xentry = mul(x, power(denominators[i], 2))
+        yentry = mul(y, power(denominators[i], 3))
+        polynomial_equal(mul(xentry, power(factor, 2)), mul(x, power(common, 2)), "odd-table rescale x")
+        polynomial_equal(mul(yentry, power(factor, 3)), mul(y, power(common, 3)), "odd-table rescale y")
+        if i:
+            factor = mul(factor, ratios[i - 1])
+    # The full 521-bit complement in native_select computes p-Y,
+    # which remains canonical for every 1 <= Y <= p-1.
+    native_mask = weighted([(1 << 64) - 1] * 8 + [0x1ff], 1 << 64)
+    require(native_mask == P and P - (P - 1) == 1 and P - 1 < P, "native sign mask")
+    print("group: coordinate, Jacobian formula and odd-table rescale polynomial identities checked")
+
+
+def check_blinded_encoding():
+    # The scalar is canonical after the modeled Montgomery conversion.
+    # Blinding multiplies n by an arbitrary 128-bit integer and adds it
+    # to a canonical a. The byte-aligned output has one used high bit.
+    base = 1 << 32
+    input_words, blind_words = 17, 4
+    blind_max = base ** blind_words - 1
+    maximum = N - 1 + blind_max * N
+    require(maximum < 1 << 649, "blinded scalar encoding bound")
+    require(N - 1 < 1 << 521, "unblinded scalar encoding bound")
+    # Expand the schoolbook rows in independent raw and blind digits.
+    # Their weighted sum must equal A + b*n, with n's actual 32-bit
+    # digits. Each carry step preserves this sum by replacing a value
+    # with its low radix digit and its upper carry.
+    raw = [Counter({(i,): 1}) for i in range(input_words)]
+    blind = [Counter({(input_words + i,): 1}) for i in range(blind_words)]
+    raw_value = add(*(scale(digit, base ** i) for i, digit in enumerate(raw)))
+    blind_value = add(*(scale(digit, base ** i) for i, digit in enumerate(blind)))
+    rows = raw_value
+    for i, digit in enumerate(blind):
+        for j in range(input_words):
+            modulus_digit = (N >> (32 * j)) & (base - 1)
+            rows = add(rows, scale(digit, modulus_digit * base ** (i + j)))
+    polynomial_equal(rows, add(raw_value, scale(blind_value, N)), "blinded scalar row weights")
+
+    for i in range(blind_words):
+        # The input multiplier is big endian. Each row loads the
+        # corresponding four-byte word in most-significant-first order.
+        for byte in range(4):
+            position = 16 - 4 * (i + 1) + byte
+            require(0 <= position < 16 and 32 * i + 8 * (3 - byte) == 8 * (15 - position),
+                    "blinded multiplier byte mapping")
+        # Each row's highest written limb is new. Every inner index
+        # refers to a previously initialized word.
+        initialized = input_words + i
+        for j in range(input_words):
+            require(i + j < initialized, "blinded row initialized operand")
+            fit((base - 1) ** 2 + 2 * (base - 1), 64, "blinded row accumulator")
+        require(i + input_words == initialized < input_words + blind_words, "blinded carry word")
+    for length, word_count, bits, value_max in ((66, 17, 521, N - 1), (82, 21, 649, maximum)):
+        require(bits == 8 * length - 7 <= 32 * word_count, "scalar encoding size")
+        # The byte loop extracts each successive least-significant byte
+        # into the reverse position of the big-endian encoding.
+        for byte in range(length):
+            word, shift = byte // 4, 8 * (byte % 4)
+            require(word < word_count and shift + 8 <= 32, "scalar encoding word read")
+            require(32 * word + shift == 8 * byte, "scalar byte coefficient")
+        require(value_max < 1 << (8 * length), "scalar byte capacity")
+    print("scalar blinding: 649-bit bound, row initialization and byte mapping checked")
+
+
 # Pin complete handwritten inputs to the reviewed models. Exact bytes
 # include comments, preprocessing conditions, macro definitions and
 # type declarations. A source edit requires reviewing model
 # correspondence and explicitly refreshing the relevant pin.
 SOURCE_PINS = {
+    "group.c": "d4a615fa6ac3ad7c1ae0224ca5691520787a88189f7d1edf9e62f6b91bd1301a",
+    "group.h": "2a89a61efa3b5300a56fa605a0e8a1ba3246fda662eb0b7ef01f4764729b8699",
+    "group_p521.inc": "1b4e22fd0388abdae078d98da3ef2274f8c4ee050af9578523f591b11515cc1c",
+    "x86_64/group_native.inc": "1dcfb8e9ec758bd367245150c51f662fd3bb14159d99608348243ec51f1b1243",
     "clear.h": "c603b548a327d6c4073a625dc47237167350b141f39fa9f27694eab0761dc91a",
     "field.c": "960863cbe579bdf6513ef4903dcb428bdaee65ffde01fa68a670d6498a021970",
     "field.h": "95510770f5d05c52978cc2940a7dd2a6542def30f6ec60783d7b69e1f52592fd",
@@ -578,6 +773,8 @@ def main():
     check_source_pins(source)
     check_field_boundaries()
     check_fused_identities()
+    check_group_models()
+    check_blinded_encoding()
     check_portable(portable)
     check_wide(wide)
     check_scalar((source / "scalar.c").read_text(), (source / "scalar_wide.inc").read_text())
