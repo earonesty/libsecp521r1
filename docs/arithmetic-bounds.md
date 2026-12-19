@@ -172,11 +172,12 @@ object/memory contracts. It uses no solver, random trials or foreign
 arithmetic implementation.
 
 Remaining proof work includes a formal semantics-level proof that the
-complete C routines refine these models, the fixed-schedule inversion
-algorithm, caller preservation of representation invariants and aliasing,
-and whole-call native wrapper refinement including selection, infinity
-substitution and the actual memory-layout obligations. The
-[assembly proof input checks](assembly-proof.md) cover the upstream
-native routine bytes and the incomplete-addition scalar-prefix
-bound separately. Existing differential and sanitizer tests continue to
-exercise the compiled library.
+complete C routines refine these models, caller preservation of
+representation invariants and aliasing, and whole-call native wrapper
+refinement including selection, infinity substitution and the actual
+memory-layout obligations. The [assembly proof input checks](assembly-proof.md)
+cover the upstream native routine bytes and the incomplete-addition
+scalar-prefix bound separately. The [fixed-schedule inversion checks](inversion-bounds.md)
+cover its integer recurrence, range and schedule obligations under reviewed
+source correspondence and the termination theorem. Existing differential
+and sanitizer tests continue to exercise the compiled library.
