@@ -761,6 +761,9 @@ Their assembly doubling substitutes a finite point for an infinity
 input and restores infinity with a mask after the five doublings.
 Both paths use the same scalar representation and blinding.
 
+See [assembly proof inputs](assembly-proof.md) for the exact upstream HOL
+Light theorems, binary identity checks and verified scalar-prefix bounds.
+
 The original point assembly at `766d816` was measured on a Ryzen 9
 8945HS with wide Release builds and optimized OpenSSL 3.5.10. The same
 source was built with assembly set to `AUTO` and `OFF`. Each isolated
