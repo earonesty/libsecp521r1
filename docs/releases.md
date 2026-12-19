@@ -93,8 +93,9 @@ Before creating the first version tag on GitHub, configure an active tag
 ruleset in the repository's Settings under Rulesets. Target version tags
 with the pattern `v[0-9]*.[0-9]*.[0-9]*`, enable **Restrict updates** and
 **Restrict deletions**, leave **Restrict creations** disabled, and leave
-the bypass list empty. Confirm that the ruleset is active, matches the intended release tag, has no exclusions for
-it, and permits creation of new version tags. GitHub provides these rules
+the bypass list empty. Confirm that the ruleset is active, matches the
+intended release tag, has no exclusions for it, and permits creation of new
+version tags. GitHub provides these rules
 for public repositories on its Free plan. See the [GitHub ruleset setup
 and targeting instructions](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-rulesets/creating-rulesets-for-a-repository).
 
@@ -108,31 +109,63 @@ can be bypassed. This protects the tag between verification and upload, since
 object is authenticated by the independent verification steps. Repository
 administrators must preserve the ruleset during this process.
 
-Run the following commands in Bash on Linux. After the release preparation
-PR is approved and merged, create a signed version tag at that exact
-approved commit. For the initial release:
+Run the maintainer commands below in the same Bash session on Linux. Use
+an authenticated Git remote for the canonical repository, and explicitly
+select the same GitHub repository for every `gh` command. After the release
+preparation PR is approved and merged, record its full approved commit ID
+and create a signed version tag at that exact commit. For the initial release:
 
 ```bash
+set -euo pipefail
+release_repo=github.com/earonesty/libsecp521r1
+approved_commit="<full-approved-release-commit-id>"
+
+check_release_remote() {
+    local fetch_url push_url url
+    fetch_url=$(git remote get-url --all origin)
+    push_url=$(git remote get-url --push --all origin)
+    for url in "$fetch_url" "$push_url"; do
+        case "$url" in
+            "https://${release_repo}.git"|"ssh://git@${release_repo}.git"|"git@github.com:${release_repo#github.com/}.git") ;;
+            *) echo "Origin must target the canonical release repository" >&2; return 1 ;;
+        esac
+    done
+}
+
+check_release_remote
+test "$(git --no-replace-objects rev-parse --verify "$approved_commit^{commit}")" = "$approved_commit"
 git tag -s -u '35CAF717AA45CDB7CABD9D68239E43AA632BF8BF!' \
-    -m "libsecp521r1 0.1.0" v0.1.0 "<release-commit>"
-tools/verify-release-tag.sh v0.1.0
-tools/package-release.sh v0.1.0 dist-0.1.0
+    -m "libsecp521r1 0.1.0" v0.1.0 "$approved_commit"
+verified=$(tools/verify-release-tag.sh v0.1.0)
+read -r tag_oid signer <<< "$verified"
+test "$signer" = 35CAF717AA45CDB7CABD9D68239E43AA632BF8BF
+test "$(git --no-replace-objects rev-parse --verify "$tag_oid^{commit}")" = "$approved_commit"
+tools/package-release.sh v0.1.0 dist-0.1.0 "$tag_oid"
+
+# The initial release uses the whole finalized changelog from the approved commit.
+git --no-replace-objects show "$approved_commit:CHANGELOG.md" > release-notes.md
+test -s release-notes.md
 ```
 
 The packaging script verifies the signed tag name, commit target and pinned
-signer, resolves the tag object once, creates an archive from that object,
+signer, resolves the tag object once, checks it against the approved tag
+object ID supplied above, creates an archive from that object,
 tests the exact archive in all four install configurations, and generates and
 verifies its detached signature and SHA-256 checksum. Record the printed tag
 object ID and signer for publication. It requires GPG, Git, CMake, a C and C++
-toolchain, OpenSSL 3 development
-headers, pkg-config and GNU binutils. Use a new output directory for each
-attempt. The signing key may require interactive passphrase entry.
+toolchain, OpenSSL 3 development headers, pkg-config and GNU binutils. Use a new output directory for each
+attempt. The signing key may require interactive passphrase entry. Review
+the generated `release-notes.md` before publication. For subsequent releases,
+extract the applicable finalized version entry from the approved changelog.
 
-Push the tag and dispatch independent verification from reviewed `main`:
+Push the verified tag object and dispatch independent verification from
+reviewed `main`:
 
 ```bash
-git push origin v0.1.0
-gh workflow run release-archive.yml --ref main -f release_tag=v0.1.0
+check_release_remote
+test "$(git --no-replace-objects rev-parse --verify refs/tags/v0.1.0^{tag})" = "$tag_oid"
+git push origin "$tag_oid:refs/tags/v0.1.0"
+gh workflow run release-archive.yml --repo "$release_repo" --ref main -f release_tag=v0.1.0
 ```
 
 Wait for tag CI and the manually dispatched workflow to pass, including its
@@ -147,6 +180,7 @@ matches the trusted workflow run:
 
 ```bash
 set -euo pipefail
+check_release_remote
 # Substitute the exact tag object ID from the trusted workflow's verify job.
 expected_tag_oid="<verified-tag-object-id>"
 archive=dist-0.1.0/libsecp521r1-0.1.0.tar.gz
@@ -154,24 +188,28 @@ verified=$(tools/verify-release-archive.sh v0.1.0 "$archive")
 read -r tag_oid signer <<< "$verified"
 test "$signer" = 35CAF717AA45CDB7CABD9D68239E43AA632BF8BF
 test "$tag_oid" = "$expected_tag_oid"
+test "$(git --no-replace-objects rev-parse --verify "$tag_oid^{commit}")" = "$approved_commit"
 remote=$(git ls-remote --refs origin refs/tags/v0.1.0)
 read -r remote_oid remote_ref <<< "$remote"
 test "$remote_oid" = "$tag_oid"
 test "$remote_ref" = refs/tags/v0.1.0
 (cd dist-0.1.0 && sha256sum --check libsecp521r1-0.1.0.tar.gz.sha256)
-gh release create v0.1.0 --verify-tag --title "libsecp521r1 0.1.0" \
+test -s release-notes.md
+git --no-replace-objects show "$approved_commit:CHANGELOG.md" | cmp - release-notes.md
+gh release create v0.1.0 --repo "$release_repo" --verify-tag --title "libsecp521r1 0.1.0" \
     --notes-file release-notes.md \
     dist-0.1.0/libsecp521r1-0.1.0.tar.gz \
     dist-0.1.0/libsecp521r1-0.1.0.tar.gz.asc \
     dist-0.1.0/libsecp521r1-0.1.0.tar.gz.sha256
 
 # Check the published tag and download the exact assets before announcing.
+check_release_remote
 remote=$(git ls-remote --refs origin refs/tags/v0.1.0)
 read -r remote_oid remote_ref <<< "$remote"
 test "$remote_oid" = "$expected_tag_oid"
 test "$remote_ref" = refs/tags/v0.1.0
 published=$(mktemp -d)
-gh release download v0.1.0 --pattern 'libsecp521r1-0.1.0.tar.gz*' --dir "$published"
+gh release download v0.1.0 --repo "$release_repo" --pattern 'libsecp521r1-0.1.0.tar.gz*' --dir "$published"
 for file in "$archive" "$archive.asc" "$archive.sha256"; do
     cmp -- "$file" "$published/$(basename -- "$file")"
 done
@@ -194,8 +232,12 @@ building:
 
 ```bash
 set -euo pipefail
-git fetch --no-tags origin refs/tags/v0.1.0:refs/tags/v0.1.0
-archive=/path/to/libsecp521r1-0.1.0.tar.gz
+release_repo=github.com/earonesty/libsecp521r1
+git fetch --no-tags "https://${release_repo}.git" refs/tags/v0.1.0:refs/tags/v0.1.0
+# Download assets from the same explicitly selected repository.
+download=$(mktemp -d)
+gh release download v0.1.0 --repo "$release_repo" --pattern 'libsecp521r1-0.1.0.tar.gz*' --dir "$download"
+archive="$download/libsecp521r1-0.1.0.tar.gz"
 verified=$(tools/verify-release-archive.sh v0.1.0 "$archive")
 read -r tag_oid signer <<< "$verified"
 test "$signer" = 35CAF717AA45CDB7CABD9D68239E43AA632BF8BF

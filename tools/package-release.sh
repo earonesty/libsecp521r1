@@ -2,13 +2,14 @@
 # Verify the signed tag, build and test its source archive, and sign the archive.
 set -euo pipefail
 
-if [[ $# != 2 || ! "$1" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-    echo "Usage: $0 vMAJOR.MINOR.PATCH NEW_OUTPUT_DIRECTORY" >&2
+if [[ $# -lt 2 || $# -gt 3 || ! "$1" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+    echo "Usage: $0 vMAJOR.MINOR.PATCH NEW_OUTPUT_DIRECTORY [EXPECTED_TAG_OBJECT_ID]" >&2
     exit 2
 fi
 
 tag=$1
 output=$2
+expected_tag_oid=${3:-}
 repo=$(git rev-parse --show-toplevel)
 source "$(dirname -- "${BASH_SOURCE[0]}")/release-signing.sh"
 verification_dir=$(mktemp -d)
@@ -17,6 +18,10 @@ trap 'rm -rf -- "$verification_dir"' EXIT
 # Verify the tag, then prepare the isolated public-key ring for asset verification.
 release_import_key
 release_verify_tag "$tag"
+if [[ -n "$expected_tag_oid" && "$tag_oid" != "$expected_tag_oid" ]]; then
+    echo "Verified release tag object does not match the approved object" >&2
+    exit 1
+fi
 
 # Requiring a new output directory avoids accidentally replacing a signed asset.
 mkdir -- "$output"

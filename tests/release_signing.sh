@@ -85,7 +85,9 @@ git -c tar.umask=0002 archive --format=tar.gz --prefix=libsecp521r1/ "$1" > "$ex
 cmp "$expected" "$5"
 CHECKER
 chmod +x "$tmp/bin/git" "$tools/check-release-archive.sh"
-PATH="$tmp/bin:$PATH" "$tools/package-release.sh" v0.1.0 "$tmp/dist"
+reject "$tools/package-release.sh" v0.1.0 "$tmp/wrong-object" "$moved"
+[[ ! -e "$tmp/wrong-object" ]]
+PATH="$tmp/bin:$PATH" "$tools/package-release.sh" v0.1.0 "$tmp/dist" "$original"
 archive="$tmp/dist/libsecp521r1-0.1.0.tar.gz"
 [[ $(git rev-parse refs/tags/v0.1.0) == "$moved" ]]
 reject "$tools/verify-release-archive.sh" v0.1.0 "$archive"
