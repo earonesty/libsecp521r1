@@ -141,7 +141,9 @@ each trace using the existing positive control and stores raw operation
 traces, analysis and configuration. The local evidence includes UTC
 start/end timestamps, load averages, kernel, selected CPU microcode and
 SMT siblings, inherited affinity and available frequency and energy
-policy settings. Review the host conditions alongside the timing traces. It returns nonzero if any screen
+policy settings. Review the host conditions alongside the timing traces.
+If recording the end snapshot fails, the runner reports incomplete
+evidence without changing the screening exit status. It returns nonzero if any screen
 reaches the Welch threshold of five or has a setup/calibration error.
 Investigate signals, repeat with additional seeds and controlled conditions,
 and document the disposition before tagging. Do not substitute the small

@@ -89,8 +89,12 @@ def main():
                     status = max(status, result.returncode if result.returncode in (0, 1) else 2)
                     print(f"{name}: status {result.returncode}", flush=True)
     finally:
-        with environment.open("a") as file:
-            host_snapshot(file, args.cpu, "End")
+        try:
+            with environment.open("a") as file:
+                host_snapshot(file, args.cpu, "End")
+        except OSError as error:
+            print(f"Warning: timing evidence is incomplete; failed to record end host conditions: {error}",
+                  file=sys.stderr)
     return status
 
 

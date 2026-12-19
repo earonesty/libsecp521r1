@@ -268,6 +268,8 @@ if(BUILD_TESTING)
         endforeach()
         add_test(NAME secp521r1.timing_analysis COMMAND "${Python3_EXECUTABLE}"
             "${CMAKE_CURRENT_SOURCE_DIR}/tests/timing_analysis.py")
+        add_test(NAME secp521r1.timing_release COMMAND "${Python3_EXECUTABLE}"
+            "${CMAKE_CURRENT_SOURCE_DIR}/tests/timing_release.py")
     endif()
 
     if(SECP521R1_CTIME_TESTS)
