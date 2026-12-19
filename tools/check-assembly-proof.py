@@ -111,9 +111,14 @@ def check_elf(label, elf, expected_type, found):
         segments = [segment for segment in elf.iter_segments() if segment["p_type"] == "PT_DYNAMIC"]
         require(len(segments) == 1, f"{label}: expected one dynamic segment")
         dynamic = segments[0]
-        require(not any(tag.entry.d_tag in ("DT_RELR", "DT_ANDROID_REL", "DT_ANDROID_RELA", "DT_ANDROID_RELR")
-                        for tag in dynamic.iter_tags()),
+        tags = [tag.entry.d_tag for tag in dynamic.iter_tags()]
+        require(not any(tag in tags for tag in ("DT_RELR", "DT_ANDROID_REL", "DT_ANDROID_RELA", "DT_ANDROID_RELR")),
                 f"{label}: packed relative relocations are unsupported")
+        # pyelftools and the loader can select different duplicate entries.
+        for tag in ("DT_REL", "DT_RELSZ", "DT_RELENT", "DT_RELCOUNT",
+                    "DT_RELA", "DT_RELASZ", "DT_RELAENT", "DT_RELACOUNT",
+                    "DT_JMPREL", "DT_PLTRELSZ", "DT_PLTREL"):
+            require(tags.count(tag) <= 1, f"{label}: duplicate {tag} dynamic tag")
         for table in dynamic.get_relocation_tables().values():
             dynamic_relocations.extend(table.iter_relocations())
 

@@ -40,7 +40,8 @@ tables identified by the ELF dynamic segment and rejects writes overlapping
 those sections, including writes starting before the section, using the fixed
 widths in the
 [AMD64 ABI relocation table](https://raw.githubusercontent.com/wiki/hjl-tools/x86-psabi/x86-64-psABI-1.0.pdf).
-Unsupported dynamic relocation types, including COPY, are rejected. The
+Duplicate dynamic relocation metadata tags and unsupported relocation types,
+including COPY, are rejected. The
 relocation of a frame-unwind table in a relocatable object is allowed since
 it leaves the function bytes intact. The proof check accepts
 the full ENDBR64-bearing code only.

@@ -7,7 +7,7 @@ import tempfile
 from pathlib import Path
 
 from elftools.elf.elffile import ELFFile
-from elftools.elf.enums import ENUM_RELOC_TYPE_x64
+from elftools.elf.enums import ENUM_D_TAG, ENUM_RELOC_TYPE_x64
 
 
 def main():
@@ -28,6 +28,13 @@ def main():
         # ELF64_Shdr.sh_type follows its 32-bit sh_name field.
         section_type_offset = (elf["e_shoff"] + elf.get_section_index(".rela.dyn") *
                                elf["e_shentsize"] + 4)
+        dynamic = next(segment for segment in elf.iter_segments() if segment["p_type"] == "PT_DYNAMIC")
+        tags = list(dynamic.iter_tags())
+        # Replace an unrelated tag before DT_RELASZ with a shorter duplicate.
+        relasz_index = next(i for i, tag in enumerate(tags) if tag.entry.d_tag == "DT_RELASZ")
+        duplicate_index = next(i for i, tag in enumerate(tags[:relasz_index])
+                               if tag.entry.d_tag == "DT_INIT_ARRAYSZ")
+        duplicate_offset = dynamic["p_offset"] + duplicate_index * 16
 
     # Only mutate relocation metadata in temporary copies. Do not load them.
     cases = (
@@ -62,7 +69,15 @@ def main():
                                 capture_output=True, text=True)
         if result.returncode != 1 or "relocation overlaps executable section" not in result.stderr:
             raise RuntimeError(f"loader-visible relocation was not rejected: {result.stderr!r}")
-    print("Dynamic relocation boundary and loader-view checks passed")
+        data = bytearray(original)
+        struct.pack_into("<QQ", data, duplicate_offset, ENUM_D_TAG["DT_RELASZ"], 0)
+        struct.pack_into("<Q", data, entry_offset, address - 4)
+        mutated.write_bytes(data)
+        result = subprocess.run([sys.executable, str(checker), str(mutated)],
+                                capture_output=True, text=True)
+        if result.returncode != 1 or "duplicate DT_RELASZ dynamic tag" not in result.stderr:
+            raise RuntimeError(f"duplicate relocation tag was not rejected: {result.stderr!r}")
+    print("Dynamic relocation boundary, loader-view, and duplicate-tag checks passed")
 
 
 if __name__ == "__main__":
