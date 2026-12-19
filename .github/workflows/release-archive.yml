@@ -43,6 +43,11 @@ jobs:
             sudo apt-get update
             sudo apt-get install -y --no-install-recommends "${missing[@]}"
           fi
+      - name: Verify the release tag signature
+        if: github.ref_type == 'tag'
+        env:
+          RELEASE_TAG: ${{ github.ref_name }}
+        run: tools/verify-release-tag.sh "$RELEASE_TAG"
       - name: Test archive and installed package
         env:
           REVISION: ${{ github.ref_type == 'tag' && github.ref_name || 'HEAD' }}

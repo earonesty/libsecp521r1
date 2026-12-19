@@ -1,18 +1,25 @@
 #!/usr/bin/env bash
 # Build and test the source archive of a commit or release tag on Linux.
+# An optional fifth argument supplies the actual release archive to verify.
 set -euo pipefail
 
 revision=${1:-HEAD}
 backend=${2:-wide}
 asm=${3:-ON}
 shared=${4:-ON}
+release_archive=${5:-}
 repo=$(git rev-parse --show-toplevel)
 tmp=$(mktemp -d)
 trap 'rm -rf -- "$tmp"' EXIT
 
 mkdir "$tmp/source"
 git -C "$repo" archive --format=tar.gz --prefix=libsecp521r1/ "$revision" > "$tmp/source.tar.gz"
-tar -xzf "$tmp/source.tar.gz" -C "$tmp/source"
+if [[ -n "$release_archive" ]]; then
+    cmp "$release_archive" "$tmp/source.tar.gz"
+else
+    release_archive="$tmp/source.tar.gz"
+fi
+tar -xzf "$release_archive" -C "$tmp/source"
 source_dir="$tmp/source/libsecp521r1"
 build="$tmp/build"
 prefix="$tmp/install"
