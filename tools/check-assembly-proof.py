@@ -6,11 +6,12 @@ import hashlib
 import io
 from pathlib import Path
 import re
+import struct
 import subprocess
 import sys
 
 from elftools.elf.elffile import ELFFile
-from elftools.elf.enums import ENUM_RELOC_TYPE_x64
+from elftools.elf.enums import ENUM_D_TAG, ENUM_RELOC_TYPE_x64
 
 
 UPSTREAM = "aa59eba476b9f08fd1f09b6db5ede656f2f48eb0"
@@ -100,6 +101,22 @@ def elf_members(path):
         yield str(path), ELFFile(io.BytesIO(path.read_bytes())), "ET_DYN"
 
 
+def mapped_offset(elf, address, size, label, executable=False):
+    """Resolve an entire range through one unambiguous file-backed PT_LOAD."""
+    covering = [segment for segment in elf.iter_segments(type="PT_LOAD")
+                if segment["p_vaddr"] < address + size and
+                address < segment["p_vaddr"] + segment["p_memsz"]]
+    require(len(covering) == 1, f"{label}: expected one covering load segment")
+    segment = covering[0]
+    require(size > 0 and segment["p_vaddr"] <= address and
+            address + size <= segment["p_vaddr"] + min(segment["p_filesz"], segment["p_memsz"]) and
+            (not executable or segment["p_flags"] & 1),
+            f"{label}: range is not fully file-backed by the required load segment")
+    offset = segment["p_offset"] + address - segment["p_vaddr"]
+    require(offset + size <= elf.stream.seek(0, 2), f"{label}: mapped range exceeds file size")
+    return offset
+
+
 def check_elf(label, elf, expected_type, found):
     require(elf.elfclass == 64 and elf.little_endian and
             elf.header.e_machine == "EM_X86_64" and elf.header.e_type == expected_type,
@@ -111,7 +128,15 @@ def check_elf(label, elf, expected_type, found):
         segments = [segment for segment in elf.iter_segments() if segment["p_type"] == "PT_DYNAMIC"]
         require(len(segments) == 1, f"{label}: expected one dynamic segment")
         dynamic = segments[0]
-        tags = [tag.entry.d_tag for tag in dynamic.iter_tags()]
+        size = dynamic["p_filesz"]
+        require(mapped_offset(elf, dynamic["p_vaddr"], size, f"{label}: dynamic segment") == dynamic["p_offset"],
+                f"{label}: dynamic segment is not uniquely mapped at its file offset")
+        require(size % 16 == 0 and size <= dynamic["p_memsz"], f"{label}: invalid dynamic segment size")
+        elf.stream.seek(dynamic["p_offset"])
+        require(any(tag == 0 for tag, _ in struct.iter_unpack("<QQ", elf.stream.read(size))),
+                f"{label}: dynamic segment has no in-bounds terminator")
+        entries = list(dynamic.iter_tags())
+        tags = [tag.entry.d_tag for tag in entries]
         require(not any(tag in tags for tag in ("DT_RELR", "DT_ANDROID_REL", "DT_ANDROID_RELA", "DT_ANDROID_RELR")),
                 f"{label}: packed relative relocations are unsupported")
         # pyelftools and the loader can select different duplicate entries.
@@ -119,6 +144,21 @@ def check_elf(label, elf, expected_type, found):
                     "DT_RELA", "DT_RELASZ", "DT_RELAENT", "DT_RELACOUNT",
                     "DT_JMPREL", "DT_PLTRELSZ", "DT_PLTREL"):
             require(tags.count(tag) <= 1, f"{label}: duplicate {tag} dynamic tag")
+        values = {tag.entry.d_tag: tag.entry.d_val for tag in entries}
+        for address_tag, size_tag, entry_size in (("DT_REL", "DT_RELSZ", 16),
+                                                  ("DT_RELA", "DT_RELASZ", 24),
+                                                  ("DT_JMPREL", "DT_PLTRELSZ", None)):
+            if address_tag not in values:
+                continue
+            require(size_tag in values, f"{label}: missing {size_tag} tag")
+            table_size = values[size_tag]
+            if entry_size is None:
+                require(values.get("DT_PLTREL") in (ENUM_D_TAG["DT_RELA"], ENUM_D_TAG["DT_REL"]),
+                        f"{label}: invalid DT_PLTREL tag")
+                entry_size = 24 if values["DT_PLTREL"] == ENUM_D_TAG["DT_RELA"] else 16
+            require(table_size % entry_size == 0, f"{label}: invalid {size_tag} size")
+            if table_size:
+                mapped_offset(elf, values[address_tag], table_size, f"{label}: {address_tag} table")
         for table in dynamic.get_relocation_tables().values():
             dynamic_relocations.extend(table.iter_relocations())
 
@@ -143,13 +183,8 @@ def check_elf(label, elf, expected_type, found):
         if expected_type == "ET_DYN":
             address = symbol["st_value"]
             offset = section["sh_offset"] + start
-            require(any(
-                segment["p_type"] == "PT_LOAD" and segment["p_flags"] & 1 and
-                segment["p_vaddr"] <= address and
-                address + size <= segment["p_vaddr"] + segment["p_filesz"] and
-                offset == segment["p_offset"] + address - segment["p_vaddr"]
-                for segment in elf.iter_segments()
-            ), f"{label}: {name} is not mapped by an executable load segment")
+            require(mapped_offset(elf, address, size, f"{label}: {name}", executable=True) == offset,
+                    f"{label}: {name} is not mapped at its executable section file offset")
 
         # No instruction relocations are supported. For relocatable objects,
         # sh_info identifies the section to modify; in a linked shared object

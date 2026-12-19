@@ -28,13 +28,18 @@ def main():
         # ELF64_Shdr.sh_type follows its 32-bit sh_name field.
         section_type_offset = (elf["e_shoff"] + elf.get_section_index(".rela.dyn") *
                                elf["e_shentsize"] + 4)
-        dynamic = next(segment for segment in elf.iter_segments() if segment["p_type"] == "PT_DYNAMIC")
+        dynamic_index, dynamic = next((i, segment) for i, segment in enumerate(elf.iter_segments())
+                                      if segment["p_type"] == "PT_DYNAMIC")
+        # ELF64_Phdr.p_offset follows p_type and p_flags (two 32-bit words).
+        dynamic_file_offset = elf["e_phoff"] + dynamic_index * elf["e_phentsize"] + 8
+        dynamic_offset = dynamic["p_offset"]
         tags = list(dynamic.iter_tags())
         # Replace an unrelated tag before DT_RELASZ with a shorter duplicate.
         relasz_index = next(i for i, tag in enumerate(tags) if tag.entry.d_tag == "DT_RELASZ")
         duplicate_index = next(i for i, tag in enumerate(tags[:relasz_index])
                                if tag.entry.d_tag == "DT_INIT_ARRAYSZ")
         duplicate_offset = dynamic["p_offset"] + duplicate_index * 16
+        relasz_value_offset = dynamic["p_offset"] + relasz_index * 16 + 8
 
     # Only mutate relocation metadata in temporary copies. Do not load them.
     cases = (
@@ -77,7 +82,21 @@ def main():
                                 capture_output=True, text=True)
         if result.returncode != 1 or "duplicate DT_RELASZ dynamic tag" not in result.stderr:
             raise RuntimeError(f"duplicate relocation tag was not rejected: {result.stderr!r}")
-    print("Dynamic relocation boundary, loader-view, and duplicate-tag checks passed")
+        data = bytearray(original)
+        struct.pack_into("<Q", data, dynamic_file_offset, dynamic_offset + 16)
+        mutated.write_bytes(data)
+        result = subprocess.run([sys.executable, str(checker), str(mutated)],
+                                capture_output=True, text=True)
+        if result.returncode != 1 or "dynamic segment is not uniquely mapped" not in result.stderr:
+            raise RuntimeError(f"mismatched dynamic segment was not rejected: {result.stderr!r}")
+        data = bytearray(original)
+        struct.pack_into("<Q", data, relasz_value_offset, 24 * 1000000)
+        mutated.write_bytes(data)
+        result = subprocess.run([sys.executable, str(checker), str(mutated)],
+                                capture_output=True, text=True)
+        if result.returncode != 1 or "DT_RELA table" not in result.stderr:
+            raise RuntimeError(f"out-of-range relocation table was not rejected: {result.stderr!r}")
+    print("Dynamic relocation boundary, loader-view, duplicate-tag, and mapping checks passed")
 
 
 if __name__ == "__main__":

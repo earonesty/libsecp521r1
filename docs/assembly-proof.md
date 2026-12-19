@@ -36,7 +36,8 @@ HOL `define_assert_from_elf` literals. The static archive check examines the
 actual archived object members. The shared check examines the final linked
 function bodies before stripping. The sections containing native code must
 have no relocations. For shared libraries the checker reads the relocation
-tables identified by the ELF dynamic segment and rejects writes overlapping
+tables identified by the ELF dynamic segment, verifies its file-to-memory
+mapping and each relocation table's full file-backed range, and rejects writes overlapping
 those sections, including writes starting before the section, using the fixed
 widths in the
 [AMD64 ABI relocation table](https://raw.githubusercontent.com/wiki/hjl-tools/x86-psabi/x86-64-psABI-1.0.pdf).
