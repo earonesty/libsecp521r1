@@ -23,9 +23,10 @@ represented by explicit mathematical models. The checker guards their
 correspondence to the reviewed C with hashes of normalized function tokens
 and checks relevant constants and integer widths. An arithmetic source
 change requires reviewing and updating the corresponding model and pin.
-The mutation tests demonstrate that the check rejects a changed generated
-coefficient, excessive pre-cast shift, altered hand-written combination and
-incorrect Montgomery inverse.
+The mutation tests exercise changed generated coefficients, excessive
+pre-cast shifts, altered hand-written arithmetic and Montgomery constants,
+and changed dimension declarations. Source-token checks preserve the
+separation introduced by C comments and accept harmless comment insertions.
 
 ## Field assumptions and obligations
 

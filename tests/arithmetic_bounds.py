@@ -21,6 +21,14 @@ def main():
         ("field_wide.c", "out[8] = cross[4] + high[0];",
          "out[8] = cross[4] + high[1];", "model source pin changed"),
         ("scalar.c", "0x79a995c7u", "0x79a995c6u", "Montgomery inverse constant mismatch"),
+        ("field_portable.c", "++i", "+/**/+i", "model source pin changed"),
+        ("field.c", "TOP_BITS = 9", "TOP_BITS = 8", "modeled dimension or type changed"),
+        ("field_portable.c", "PACKED_BITS = 29", "PACKED_BITS = 29 + 1", "modeled dimension or type changed"),
+        ("field.h", "FE_WIDE_LIMBS = 9", "FE_WIDE_LIMBS = 90", "modeled dimension or type changed"),
+        ("field.h", "#define FE_WIDE_MASK ((UINT64_C(1) << 58) - 1)",
+         "#define FE_WIDE_MASK ((UINT64_C(1) << 58) - 1) + 1", "modeled dimension or type changed"),
+        ("field_portable.c", "++i", "++/**/i", None),
+        ("field_portable.c", "PACKED_BITS = 29", "PACKED_BITS/**/ = 29", None),
     ]
     with tempfile.TemporaryDirectory() as directory:
         source = Path(directory) / "src"
@@ -35,12 +43,18 @@ def main():
             path.write_text(original.replace(old, new, 1))
             try:
                 result = subprocess.run(command, text=True, capture_output=True)
-                if result.returncode == 0 or message not in result.stderr:
+                passed = result.returncode == 0
+                if message is None:
+                    correct = passed
+                else:
+                    correct = not passed and message in result.stderr
+                if not correct:
                     raise RuntimeError(f"mutation accepted or rejected for unexpected reason: {filename}\n"
                                        f"{result.stdout}{result.stderr}")
             finally:
                 path.write_text(original)
-            print(f"{filename}: altered arithmetic rejected")
+            outcome = "comment preserved" if message is None else "altered arithmetic rejected"
+            print(f"{filename}: {outcome}")
 
 
 if __name__ == "__main__":

@@ -67,8 +67,22 @@ def bounded(poly, maxima, bits, label):
     return poly
 
 
+# Preserve quoted tokens and replace comments with whitespace, following
+# C's line splicing and comment replacement translation phases.
+QUOTED = r'"(?:\\.|[^"\\])*"' r"|'(?:\\.|[^'\\])*'"
+C_TOKEN = re.compile(QUOTED + r'|[A-Za-z_]\w*|0[xX][\da-fA-F]+[uUlL]*|\d+[uUlL]*|'
+                     r'<<=|>>=|\+\+|--|<<|>>|->|&&|\|\||[+*/%&|^!=-]=|<=|>=|[^\s]')
+
+
 def strip_comments(source):
-    return re.sub(r'/\*.*?\*/|//[^\n]*', '', source, flags=re.S)
+    source = re.sub(r'\\\r?\n', '', source)
+    return re.sub(r'(' + QUOTED + r')|/\*.*?\*/|//[^\n]*',
+                  lambda match: match[1] if match[1] is not None else ' ',
+                  source, flags=re.S)
+
+
+def c_tokens(source):
+    return C_TOKEN.findall(source)
 
 
 @dataclass(frozen=True)
@@ -518,37 +532,61 @@ def check_field_boundaries():
 
 
 def check_constants(sources):
-    # Model dimensions and widths are assumptions too. Check their actual
-    # definitions, with formatting and comments removed.
+    # Compare complete declarations, including types, right-hand sides,
+    # and terminating delimiters. Macro definitions end at the logical
+    # line boundary after backslash-newline splicing.
     definitions = {
         "limbs.h": [
-            "LIMB_BITS=32,LIMB_COUNT=17,LIMB_BYTES=66",
+            "enum { LIMB_BITS = 32, LIMB_COUNT = 17, LIMB_BYTES = 66 };",
         ],
         "field.h": [
-            "FE_LIMBS=LIMB_COUNT,FE_BYTES=LIMB_BYTES", "FE_WIDE_LIMBS=9",
-            "FE_WIDE_MASK((UINT64_C(1)<<58)-1)", "uint64_tlimb[FE_WIDE_LIMBS];",
-            "uint32_tlimb[FE_LIMBS];",
+            "enum { FE_LIMBS = LIMB_COUNT, FE_BYTES = LIMB_BYTES };",
+            "enum { FE_WIDE_LIMBS = 9 };",
+            "#define FE_WIDE_MASK ((UINT64_C(1) << 58) - 1)",
+            "typedef struct { uint64_t limb[FE_WIDE_LIMBS]; } fe;",
+            "typedef struct { uint32_t limb[FE_LIMBS]; } fe;",
+        ],
+        "field.c": [
+            "enum { TOP_BITS = 9, TOP_MASK = (1 << TOP_BITS) - 1 };",
         ],
         "field_portable.c": [
-            "TOP_BITS=9,TOP_MASK=(1<<TOP_BITS)-1",
-            "PACKED_HALF_LIMBS=9,PACKED_LIMBS=2*PACKED_HALF_LIMBS,PACKED_BITS=29",
-            "packed_mask=(UINT32_C(1)<<PACKED_BITS)-1",
+            "enum { TOP_BITS = 9, TOP_MASK = (1 << TOP_BITS) - 1 };",
+            "enum { PACKED_HALF_LIMBS = 9, PACKED_LIMBS = 2 * PACKED_HALF_LIMBS, PACKED_BITS = 29 };",
+            "static const uint32_t packed_mask = (UINT32_C(1) << PACKED_BITS) - 1;",
         ],
         "field_wide.c": [
-            "typedefunsigned__int128uint128;", "WIDE_LIMBS=FE_WIDE_LIMBS,WIDE_BITS=58,WIDE_TOP_BITS=57",
-            "PACK_SHIFT=64-WIDE_BITS", "mask_limb=FE_WIDE_MASK",
-            "mask_top=(UINT64_C(1)<<WIDE_TOP_BITS)-1",
+            "__extension__ typedef unsigned __int128 uint128;",
+            "enum { WIDE_LIMBS = FE_WIDE_LIMBS, WIDE_BITS = 58, WIDE_TOP_BITS = 57, PACK_SHIFT = 64 - WIDE_BITS };",
+            "static const uint64_t mask_limb = FE_WIDE_MASK;",
+            "static const uint64_t mask_top = (UINT64_C(1) << WIDE_TOP_BITS) - 1;",
+        ],
+        "scalar.h": [
+            "typedef struct { uint32_t limb[LIMB_COUNT]; } scalar;",
         ],
         "scalar_wide.inc": [
-            "typedefunsigned__int128scalar_uint128;",
-            "SCALAR_WIDE_WORDS=(LIMB_COUNT+1)/2,SCALAR_WIDE_BITS=2*LIMB_BITS",
+            "__extension__ typedef unsigned __int128 scalar_uint128;",
+            "enum { SCALAR_WIDE_WORDS = (LIMB_COUNT + 1) / 2, SCALAR_WIDE_BITS = 2 * LIMB_BITS };",
         ],
-        "x86_64/field_words.h": ["NATIVE_FE_WORDS=9"],
+        "x86_64/field_words.h": [
+            "enum { NATIVE_FE_WORDS = 9 };",
+        ],
     }
-    for filename, snippets in definitions.items():
-        source = re.sub(r'\s+', '', strip_comments(sources[filename]))
-        for snippet in snippets:
-            require(snippet in source, f"{filename}: modeled dimension or type changed ({snippet})")
+    for filename, declarations in definitions.items():
+        source = strip_comments(sources[filename])
+        matches = list(C_TOKEN.finditer(source))
+        tokens = [match[0] for match in matches]
+        line_starts = [
+            i for i, match in enumerate(matches)
+            if not source[source.rfind('\n', 0, match.start()) + 1:match.start()].strip()
+        ]
+        directives = [c_tokens(line) for line in source.splitlines() if line.lstrip().startswith('#')]
+        for declaration in declarations:
+            expected = c_tokens(declaration)
+            if declaration.startswith('#'):
+                count = directives.count(expected)
+            else:
+                count = sum(tokens[i:i + len(expected)] == expected for i in line_starts)
+            require(count == 1, f"{filename}: modeled dimension or type changed ({declaration})")
 
 
 def function_source(source, name):
@@ -571,8 +609,7 @@ def function_source(source, name):
     require(len(bodies) == 1, f"expected one function named {name}")
     # Keep token boundaries, so whitespace/comments are ignored while e.g.
     # two separate '+' tokens cannot become the increment operator.
-    tokens = re.findall(r'[A-Za-z_]\w*|0[xX][\da-fA-F]+[uUlL]*|\d+[uUlL]*|'
-                        r'<<=|>>=|\+\+|--|<<|>>|->|&&|\|\||[+*/%&|^!=-]=|<=|>=|[^\s]', bodies[0])
+    tokens = c_tokens(bodies[0])
     return hashlib.sha256('\n'.join(tokens).encode()).hexdigest()
 
 
@@ -630,6 +667,8 @@ SOURCE_PINS = {
         "limbs_mul": "a122e506c2c97bdb578e88183d92c5f910499e40dd2016119a6d3a23e1f39e33",
     },
     "field.h": {
+    },
+    "scalar.h": {
     },
     "scalar.c": {
         "scalar_reduce_once": "6a9a4a993c8bbe8e94aa42b3bf5796dc5aac49b87b63ee7b36b7c7b0b64775ce",
