@@ -18,7 +18,9 @@ def gcov_files(notes, directory):
     )
     report = Path(directory, notes.stem + ".gcov.json.gz")
     with gzip.open(report, "rt", encoding="utf-8") as encoded:
-        return json.load(encoded)["files"]
+        data = json.load(encoded)
+    compilation_directory = Path(data["current_working_directory"])
+    return [((compilation_directory / entry["file"]).resolve(), entry["lines"]) for entry in data["files"]]
 
 
 def production_notes(build):
@@ -35,13 +37,12 @@ def check_coverage(build, directory, sources):
     uncovered = []
     for notes in production_notes(build):
         files = gcov_files(notes, directory)
-        if not any(Path(f["file"]) == sources / notes.stem and f["lines"] for f in files):
+        if not any(path == sources / notes.stem and file_lines for path, file_lines in files):
             raise SystemExit(f"No production coverage data in {notes}")
-        for f in files:
-            path = Path(f["file"])
+        for path, file_lines in files:
             if not path.is_relative_to(sources):
                 continue
-            for line in f["lines"]:
+            for line in file_lines:
                 number = line["line_number"]
                 location = f"src/{path.relative_to(sources)}:{number} ({notes.stem})"
                 lines += 1
