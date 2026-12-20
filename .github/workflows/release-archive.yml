@@ -4,11 +4,52 @@ on:
   push:
     tags: ['v*']
   workflow_dispatch:
+    inputs:
+      release_tag:
+        description: Signed release tag to verify using the trusted main checkout
+        type: string
+        required: false
 permissions:
   contents: read
 
 jobs:
+  signing-regressions:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - run: tests/release_signing.sh
+      - run: tests/release_notes.sh
+  verify:
+    if: github.event_name == 'workflow_dispatch' && inputs.release_tag != ''
+    runs-on: ubuntu-24.04
+    outputs:
+      oid: ${{ steps.verify.outputs.oid }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Verify signed release using trusted main
+        id: verify
+        env:
+          RELEASE_TAG: ${{ inputs.release_tag }}
+        run: |
+          if [[ "$GITHUB_REF" != refs/heads/main || ! "$RELEASE_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo 'Run signed release verification from main with a version tag.' >&2
+            exit 1
+          fi
+          git fetch --no-tags origin "refs/tags/$RELEASE_TAG:refs/tags/$RELEASE_TAG"
+          verified=$(tools/verify-release-tag.sh "$RELEASE_TAG")
+          read -r oid signer <<< "$verified"
+          echo "Verified tag object: $oid"
+          echo "Verified signer: $signer"
+          echo "oid=$oid" >> "$GITHUB_OUTPUT"
   archive:
+    needs: verify
+    if: always() && !cancelled() && (needs.verify.result == 'success' || needs.verify.result == 'skipped')
     name: ${{ matrix.backend }} / assembly ${{ matrix.asm }} / shared ${{ matrix.shared }}
     runs-on: ubuntu-24.04
     strategy:
@@ -30,7 +71,16 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ github.sha }}
           persist-credentials: false
+      - name: Fetch the verified release object
+        if: needs.verify.outputs.oid != ''
+        env:
+          RELEASE_TAG: ${{ inputs.release_tag }}
+          VERIFIED_REVISION: ${{ needs.verify.outputs.oid }}
+        run: |
+          git fetch --no-tags origin "refs/tags/$RELEASE_TAG:refs/tags/$RELEASE_TAG"
+          test "$(git --no-replace-objects rev-parse --verify "refs/tags/$RELEASE_TAG^{tag}")" = "$VERIFIED_REVISION"
       - name: Install consumer test dependencies
         run: |
           missing=()
@@ -45,8 +95,9 @@ jobs:
           fi
       - name: Test archive and installed package
         env:
-          REVISION: ${{ github.ref_type == 'tag' && github.ref_name || 'HEAD' }}
+          VERIFIED_REVISION: ${{ needs.verify.outputs.oid }}
+          EXPECTED_TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.release_tag || (github.ref_type == 'tag' && github.ref_name) || '' }}
           BACKEND: ${{ matrix.backend }}
           ASM: ${{ matrix.asm }}
           SHARED: ${{ matrix.shared }}
-        run: tools/check-release-archive.sh "$REVISION" "$BACKEND" "$ASM" "$SHARED"
+        run: tools/check-release-archive.sh "${VERIFIED_REVISION:-$GITHUB_SHA}" "$BACKEND" "$ASM" "$SHARED" '' "$EXPECTED_TAG"
