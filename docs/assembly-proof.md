@@ -117,6 +117,15 @@ make -C x86 fork-proofs HOLDIR="$PWD/hol-light" BUILD_JOBS=4 PROOF_JOBS=3 \
 The upstream runner prepares the native proof inputs, executes the selected
 proofs, checks the proof axioms and writes successful `.correct` logs to
 `proof-logs/x86/p521/`. The command can take substantial time and memory.
+
+A local replay on December 19, 2026 succeeded for all three selected
+targets in an Ubuntu 24.04 container using OCaml 5.5.2 and camlp5
+8.05.03. Both the s2n-bignum commit
+`aa59eba476b9f08fd1f09b6db5ede656f2f48eb0` and the HOL Light commit
+`a4e3638841f84c246c7fd58f092f1f2734a0514d` were verified before replay.
+The recorded proof times for inversion, doubling and mixed addition
+were 513.5, 768.6 and 757.8 seconds, respectively.
+
 The published upstream same-tree result provides replay evidence for the
 upstream proof scripts. The local library check independently verifies its
 assembled machine-code bytes against their pinned theorem inputs.
