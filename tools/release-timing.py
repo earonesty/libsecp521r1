@@ -33,6 +33,29 @@ def host_snapshot(file, cpu, phase):
     file.flush()
 
 
+def record_build_source(file, configuration):
+    prefix = "CMAKE_HOME_DIRECTORY:INTERNAL="
+    source = next((line[len(prefix):] for line in configuration.splitlines()
+                   if line.startswith(prefix)), "")
+    if not source:
+        file.write("CMake source directory: unavailable\n")
+        return
+
+    source_path = Path(source).resolve()
+    file.write(f"CMake source directory: {source_path}\n")
+    git = ["git", "-C", str(source_path)]
+    root = subprocess.run([*git, "rev-parse", "--show-toplevel"], stdout=subprocess.PIPE,
+                          stderr=subprocess.DEVNULL, text=True, check=False)
+    if root.returncode != 0 or Path(root.stdout.rstrip("\n")).resolve() != source_path:
+        file.write("Source Git commit: unavailable (CMake source directory is not a checkout root)\n")
+        return
+
+    file.write("Source Git commit and worktree status:\n")
+    file.flush()
+    subprocess.run([*git, "rev-parse", "HEAD"], check=True, stdout=file, stderr=file)
+    subprocess.run([*git, "status", "--porcelain"], check=True, stdout=file, stderr=file)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("collector", type=Path)
@@ -57,9 +80,9 @@ def main():
     environment = args.output / "environment.txt"
     with environment.open("w") as file:
         host_snapshot(file, args.cpu, "Start")
-        for command in (["git", "rev-parse", "HEAD"], ["git", "status", "--porcelain"],
-                        ["lscpu"]):
-            subprocess.run(command, check=True, stdout=file, stderr=file)
+        record_build_source(file, configuration)
+        file.flush()
+        subprocess.run(["lscpu"], check=True, stdout=file, stderr=file)
         file.write(f"collector sha256: {hashlib.sha256(collector.read_bytes()).hexdigest()}\n")
         for library in sorted(args.build.glob("libsecp521r1.*")):
             if library.is_file():

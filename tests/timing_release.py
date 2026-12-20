@@ -131,11 +131,35 @@ def check_process_exit(status, failure):
         raise AssertionError(f"Broken stderr changed process exit {status} to {result.returncode}")
 
 
+def check_build_source():
+    with tempfile.TemporaryDirectory() as directory:
+        root = Path(directory).resolve()
+        checkout = root / "source checkout"
+        git = ["git", "-C", str(checkout)]
+        subprocess.run(["git", "init", "-q", str(checkout)], check=True)
+        subprocess.run([*git, "-c", "user.name=Test", "-c", "user.email=test@example.invalid",
+                        "-c", "commit.gpgSign=false", "commit", "-qm", "source", "--allow-empty"], check=True)
+        expected = subprocess.check_output([*git, "rev-parse", "HEAD"], text=True).strip()
+        archive = checkout / "unpacked-archive"
+        archive.mkdir()
+        (archive / "source.txt").write_text("archive source\n")
+        report = root / "source.log"
+        for build_source in (checkout, archive):
+            with report.open("w") as output:
+                timing.record_build_source(output, f"CMAKE_HOME_DIRECTORY:INTERNAL={build_source}\n")
+            evidence = report.read_text()
+            if build_source == checkout and (expected not in evidence or "?? unpacked-archive/" not in evidence):
+                raise AssertionError("The configured source checkout revision and status were not recorded")
+            if build_source == archive and ("Source Git commit: unavailable" not in evidence or expected in evidence):
+                raise AssertionError("The archive inherited the parent checkout's revision")
+
+
 def main():
     if len(sys.argv) == 4 and sys.argv[1] == "--broken-stderr-child":
         status = check_status(int(sys.argv[2]), sys.argv[3], None, real_stderr=True)
         print(f"Screening returned {status}", flush=True)
         return status
+    check_build_source()
     for status in (0, 1, 2, None):
         for failure in (None, "open", "write"):
             for stderr_failure in (None, "broken_pipe", "closed", "partial", "zero", "error_after_progress"):
