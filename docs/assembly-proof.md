@@ -164,6 +164,13 @@ and compares the actual odd-multiple table and cached doubles with
 OpenSSL under different projective scales. Native word conversions
 are checked for canonicality and round-trip agreement.
 
+The x86-64 `secp521r1.native_guards` test also intercepts the actual
+assembly call from the compiled field inverse. It checks that the
+zero input arrives as nine words representing one, that the sampled
+nonzero inputs arrive unchanged, and that the assembly receives exactly
+aliased input and output pointers. The test checks both in-place and
+separate C outputs against OpenSSL, including the zero output mask.
+
 ```sh
 cmake -S . -B build-check -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON
 cmake --build build-check --target test_native_preconditions
