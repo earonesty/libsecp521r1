@@ -15,9 +15,10 @@
 - MIT licensing, preserved third-party notices, and ABI generation 0.
 - Installed-package interoperability and secure integration examples, plus
   differential, sanitizer, native Memcheck and sustained fuzzing checks.
-- Arithmetic model checks and verified assembly proof inputs, including local
-  replay of the three pinned upstream HOL Light proofs. Full C refinement and
-  caller proofs remain open.
+- Arithmetic and fixed-schedule inversion model checks, native wrapper
+  verification, and verified assembly proof inputs, including local replay
+  of the three pinned upstream HOL Light proofs. Full C-semantics refinement
+  and complete caller invariants remain open.
 - Signed source tarball distribution with independent tag and archive
   verification.
 
