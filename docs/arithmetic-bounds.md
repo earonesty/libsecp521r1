@@ -99,6 +99,68 @@ word layouts begins at bit 544 and fits into the 17-word scalar. The
 Montgomery congruence follows from adding a multiple of `n` before
 dividing by `R`.
 
+## Scalar blinding and group formulas
+
+The same exact-integer checker covers the blinded scalar encoding
+`a + b*n` for canonical `a` and every 128-bit multiplier `b`. The
+modeled schoolbook correction rows sum to the exact blinded integer,
+each row reads initialized limbs and writes its new carry word, and
+the complete product fits in 649 bits. The big-endian byte weights
+are checked for the 66-byte and 82-byte encodings.
+
+The group models use independent polynomial variables for the affine
+coordinates and projective denominators. Given correct field operations
+and a valid finite P-521 base of order `n`, the checker verifies:
+
+- Homogeneous and Jacobian conversion preserve the affine coordinates
+  and transform the curve equation by the appropriate power of the
+  denominator. The two selected infinity representations satisfy their
+  respective projective curve equations. Scaling by a nonzero field
+  element preserves the homogeneous curve equation.
+- The modeled Jacobian doubling agrees coefficient by coefficient with
+  the affine tangent expression after clearing its denominator. The
+  general Jacobian addition and effective-affine path with a shared
+  table denominator agree with the affine secant expression. In the
+  latter path, writing the accumulator denominator as `Z=C*az` and
+  using the inverse of nonzero `C` yields the original-curve output.
+- The odd-multiple walk uses coefficients 1, 3, through 31 and the step
+  2. Each addition operand differs from the other and its negative
+  modulo `n`. Every resulting coefficient and cached double is nonzero.
+  Under the group-law hypotheses, finite points have nonzero y,
+  so the doubling denominator is nonzero. Unequal, nonopposite points
+  have distinct affine x coordinates, so the walk's addition
+  denominator and all recorded ratios are nonzero.
+- Each successive denominator equals its predecessor times the
+  recorded ratio. The modeled backward product `F` satisfies
+  `Z_i*F=C` for every table entry. Multiplication by `F^2` and
+  `F^3` preserves its affine coordinates at the common denominator.
+  Multiplying by the inverse of `C^2` and `C^3` then supplies the
+  affine arguments required by the native theorem. Complementing
+  all 521 bits of a canonical nonzero y gives the canonical
+  negative coordinate `p-y`.
+
+These algebraic identities are checked before reducing modulo p. The
+exact source-file pins cover the reviewed group and native-wrapper
+implementation files and headers that the models describe.
+
+The `secp521r1.native_preconditions` CTest uses the actual production
+window reader and recoder. It exhausts all 65,536 two-byte words at
+eight bit offsets and all feasible signed digit inputs at every row
+of both scalar encodings. The weighted signed-digit constant is one,
+and the encoded bits above bit zero each have their original weight.
+This establishes the reconstruction of `k+1-(k&1)` under the checked
+recoder and bit-length conditions. Subtracting the base point for even
+k gives the intended scalar multiple.
+
+The same test checks every actual odd-multiple table entry and cached
+double, with both signs, for five combinations of distinct base
+multiples and projective scales. It checks the common denominator's
+inverse using the C field implementation. Each native-packed
+coordinate is independently interpreted as an integer below p,
+round-tripped through the native word representation, and compared
+with the expected affine point from OpenSSL. This supplies compiled
+C test evidence for the table and word conversions.
+
 ## Scope of verification
 
 The generated-column coefficient and unsigned arithmetic checks operate on
@@ -112,8 +174,9 @@ arithmetic implementation.
 Remaining proof work includes a formal semantics-level proof that the
 complete C routines refine these models, the fixed-schedule inversion
 algorithm, caller preservation of representation invariants and aliasing,
-the Jacobian and table construction code, and blinding/infinity wrapper
-invariants. The [assembly proof input checks](assembly-proof.md) cover the
-upstream native routine bytes and the incomplete-addition scalar-prefix
+and whole-call native wrapper refinement including selection, infinity
+substitution and the actual memory-layout obligations. The
+[assembly proof input checks](assembly-proof.md) cover the upstream
+native routine bytes and the incomplete-addition scalar-prefix
 bound separately. Existing differential and sanitizer tests continue to
 exercise the compiled library.

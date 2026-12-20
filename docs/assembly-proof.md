@@ -117,6 +117,15 @@ make -C x86 fork-proofs HOLDIR="$PWD/hol-light" BUILD_JOBS=4 PROOF_JOBS=3 \
 The upstream runner prepares the native proof inputs, executes the selected
 proofs, checks the proof axioms and writes successful `.correct` logs to
 `proof-logs/x86/p521/`. The command can take substantial time and memory.
+
+A local replay on December 19, 2026 succeeded for all three selected
+targets in an Ubuntu 24.04 container using OCaml 5.5.2 and camlp5
+8.05.03. Both the s2n-bignum commit
+`aa59eba476b9f08fd1f09b6db5ede656f2f48eb0` and the HOL Light commit
+`a4e3638841f84c246c7fd58f092f1f2734a0514d` were verified before replay.
+The recorded proof times for inversion, doubling and mixed addition
+were 513.5, 768.6 and 757.8 seconds, respectively.
+
 The published upstream same-tree result provides replay evidence for the
 upstream proof scripts. The local library check independently verifies its
 assembled machine-code bytes against their pinned theorem inputs.
@@ -149,6 +158,12 @@ encoding and every 649-bit encoding (including `a + b*n` for canonical
 `a` and 128-bit `b`), assuming a finite order-`n` base and a valid
 odd-multiple table. This test can run on either field backend.
 
+The test also exhausts the two-byte window reader and feasible digit
+values at every row, checks the signed-digit reconstruction weights,
+and compares the actual odd-multiple table and cached doubles with
+OpenSSL under different projective scales. Native word conversions
+are checked for canonicality and round-trip agreement.
+
 ```sh
 cmake -S . -B build-check -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON
 cmake --build build-check --target test_native_preconditions
@@ -164,12 +179,13 @@ encoding, finite base and table invariants above. Existing differential,
 dispatch, sanitizer and timing checks remain important.
 
 The [arithmetic model checks](arithmetic-bounds.md) check the C field
-kernel algebra and range obligations and the scalar Montgomery schedule.
+kernel algebra and range obligations, scalar Montgomery and blinded encoding
+schedules, and conditional polynomial correctness of the coordinate and
+odd-table formulas.
 
 A complete end-to-end machine-checked argument still needs the actual C
-call-site and memory-layout obligations, canonicalization and coordinate
-conversion proofs, the zero-inversion and infinity substitutions, odd-multiple
-table construction and projective blinding invariants, and a formal
-C-semantics refinement proof of the arithmetic models. Side-channel testing
-and modifications by a final consumer's linker remain separate evidence
-requirements.
+call-site and memory-layout obligations, zero-inversion and infinity
+substitutions, and a formal C-semantics refinement proof of the arithmetic
+and group models, including caller preservation of representation and
+blinding invariants. Side-channel testing and modifications by a final
+consumer's linker remain separate evidence requirements.
