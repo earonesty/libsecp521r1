@@ -165,19 +165,21 @@ static void check_joint(const EC_GROUP *group, const EC_POINT *base, const BIGNU
     uint8_t bytes[SCALAR_BYTES];
     scalar generator_value, point_value;
     const fe scale = {{67}};
-    point p;
+    point p, result;
 
     if (EC_POINT_is_at_infinity(group, base)) {
         p = point_infinity;
     } else {
         check_parse(&p, group, base, ctx);
     }
-    point_rescale(&p, &p, &scale);
     CHECK(BN_bn2binpad(g, bytes, sizeof(bytes)) == SCALAR_BYTES);
     CHECK(scalar_decode(&generator_value, bytes));
     CHECK(BN_bn2binpad(k, bytes, sizeof(bytes)) == SCALAR_BYTES);
     CHECK(scalar_decode(&point_value, bytes));
     CHECK(EC_POINT_mul(group, expected, g, base, k, ctx));
+    point_mul_double_var(&result, &generator_value, &p, &point_value);
+    compare(&result, group, expected, ctx);
+    point_rescale(&p, &p, &scale);
     point_mul_double_var(&p, &generator_value, &p, &point_value);
     compare(&p, group, expected, ctx);
 }

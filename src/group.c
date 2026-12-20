@@ -661,7 +661,8 @@ void point_mul_generator(point *out, const scalar *k) {
 }
 
 /* The extra digit accommodates a carry out of the 521-bit representative. */
-enum { WNAF_DIGITS = 522, POINT_WNAF_WIDTH = 5 };
+enum { WNAF_DIGITS = 522, POINT_WNAF_WIDTH = 5,
+       PUBLIC_ODD_ENTRIES = 1u << (POINT_WNAF_WIDTH - 2) };
 
 static unsigned scalar_wnaf_var(int8_t digits[WNAF_DIGITS], const scalar *value, unsigned width) {
     uint8_t encoded[SCALAR_BYTES], little_endian[SCALAR_BYTES + 1] = {0};
@@ -713,15 +714,80 @@ static void jacobian_add_var(jacobian_point *acc, const jacobian_cached *term, i
     }
 }
 
+/* The public-path use of a Co-Z table was suggested by Brandon Black and
+ * the rbitcoin-org/libsecp521r1 contributors in pull request #3. */
+static int public_odd_multiples_coz(jacobian_cached *odd, const point *p) {
+    jacobian_point step = {p->x, p->y, p->z};
+    fe x, y, z, z2, z3;
+    size_t i;
+
+    if (!fe_equal(&p->z, &point_infinity.y)) {
+        return 0;
+    }
+    jacobian_double(&step);
+    z = step.z;
+    fe_square(&z2, &z);
+    fe_mul(&z3, &z2, &z);
+    fe_mul(&x, &p->x, &z2);
+    fe_mul(&y, &p->y, &z3);
+    for (i = 1; i < PUBLIC_ODD_ENTRIES; ++i) {
+        fe h, hh, r, left, hhh;
+
+        /* The current odd multiple and 2P share Z. Rescale 2P
+         * alongside the sum so the next addition shares Z as well.
+         * On P-521 the odd multiple is neither 2P nor -2P because
+         * the order exceeds the largest coefficient plus two. */
+        fe_sub(&h, &step.x, &x);
+#ifdef SECP521R1_TEST_EXHAUSTIVE
+        if (fe_is_zero(&h)) {
+            return 0;
+        }
+#endif
+        fe_square(&hh, &h);
+        fe_mul(&left, &x, &hh);
+        fe_mul(&step.x, &step.x, &hh);
+        fe_sub(&hhh, &step.x, &left);
+        fe_sub(&r, &step.y, &y);
+        fe_square(&x, &r);
+        fe_sub(&x, &x, &left);
+        fe_sub(&x, &x, &step.x);
+        fe_sub(&left, &left, &x);
+        fe_mul(&left, &left, &r);
+        fe_mul(&y, &y, &hhh);
+        fe_sub(&y, &left, &y);
+        fe_mul(&step.y, &step.y, &hhh);
+        fe_mul(&z, &z, &h);
+        odd[i].p.x = x;
+        odd[i].p.y = y;
+        odd[i].p.z = h;
+    }
+    /* Walk the ratios backward from the final inverse Z to recover
+     * each preceding inverse Z without another inversion. */
+    fe_inverse(&z, &z);
+    for (i = PUBLIC_ODD_ENTRIES - 1; i > 0; --i) {
+        fe_square(&z2, &z);
+        fe_mul(&z3, &z2, &z);
+        fe_mul(&odd[i].p.x, &odd[i].p.x, &z2);
+        fe_mul(&odd[i].p.y, &odd[i].p.y, &z3);
+        fe_mul(&z, &z, &odd[i].p.z);
+        odd[i].p.z = point_infinity.y;
+        odd[i].z_squared = point_infinity.y;
+        odd[i].z_cubed = point_infinity.y;
+    }
+    odd[0] = (jacobian_cached){{p->x, p->y, p->z}, {{1}}, {{1}}};
+    return 1;
+}
+
 void point_mul_double_var(point *out, const scalar *g, const point *p, const scalar *k) {
     int8_t generator_digits[WNAF_DIGITS] = {0}, point_digits[WNAF_DIGITS] = {0};
     const unsigned g_bits = scalar_wnaf_var(generator_digits, g, GENERATOR_WNAF_WIDTH);
     const unsigned p_bits = scalar_wnaf_var(point_digits, k, POINT_WNAF_WIDTH);
-    jacobian_cached odd[1u << (POINT_WNAF_WIDTH - 2)];
+    jacobian_cached odd[PUBLIC_ODD_ENTRIES];
     jacobian_point acc = {{{1}}, {{1}}, {{0}}};
     unsigned bit = g_bits > p_bits ? g_bits : p_bits;
+    const int affine = p_bits != 0 && public_odd_multiples_coz(odd, p);
 
-    if (p_bits != 0) {
+    if (p_bits != 0 && !affine) {
         point term = *p, twice;
         unsigned i;
 
@@ -752,7 +818,7 @@ void point_mul_double_var(point *out, const scalar *g, const point *p, const sca
             if (p_digit < 0) {
                 fe_negate(&term.p.y, &term.p.y);
             }
-            jacobian_add_var(&acc, &term, 0);
+            jacobian_add_var(&acc, &term, affine);
         }
     }
     jacobian_to_point(out, &acc);
