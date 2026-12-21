@@ -9,6 +9,7 @@
 #include <string.h>
 #include <sys/mman.h>
 #include <unistd.h>
+#include "field.h"
 #ifdef SECP521R1_CTIME_NATIVE_GUARDS
 #include <valgrind/memcheck.h>
 #endif
@@ -26,6 +27,20 @@ void secp521r1_x86_jmixadd(uint64_t out[JACOBIAN_WORDS], const uint64_t in[JACOB
         exit(EXIT_FAILURE); \
     } \
 } while (0)
+
+static const uint64_t *expected_inverse_operand;
+static unsigned inverse_calls;
+
+void __real_secp521r1_x86_inverse(uint64_t out[WORDS], const uint64_t in[WORDS]);
+
+void __wrap_secp521r1_x86_inverse(uint64_t out[WORDS], const uint64_t in[WORDS]) {
+    if (expected_inverse_operand != NULL) {
+        CHECK(out == in);
+        CHECK(memcmp(in, expected_inverse_operand, WORDS * sizeof(uint64_t)) == 0);
+        ++inverse_calls;
+    }
+    __real_secp521r1_x86_inverse(out, in);
+}
 
 #ifdef SECP521R1_CTIME_NATIVE_GUARDS
 static int taint_operands;
@@ -102,6 +117,59 @@ static void release_words(guarded_words buffer) {
 static void encode(const BIGNUM *number, uint64_t words[WORDS]) {
     CHECK(BN_bn2lebinpad(number, (uint8_t *)words, WORDS * (int)sizeof(uint64_t)) ==
           WORDS * (int)sizeof(uint64_t));
+}
+
+static void check_inverse_wrapper(const BIGNUM *value, const BIGNUM *prime, BN_CTX *ctx) {
+    const int zero = BN_is_zero(value);
+    BIGNUM *expected = BN_new();
+    uint64_t operand[WORDS];
+    uint8_t bytes[FE_BYTES], result[FE_BYTES];
+    fe input, output;
+
+    CHECK(expected != NULL);
+    CHECK(BN_bn2binpad(value, bytes, (int)sizeof(bytes)) == (int)sizeof(bytes));
+    CHECK(fe_decode(&input, bytes));
+    if (zero) {
+        memset(operand, 0, sizeof(operand));
+        operand[0] = 1;
+        BN_zero(expected);
+    } else {
+        encode(value, operand);
+        CHECK(BN_mod_inverse(expected, value, prime, ctx) == expected);
+    }
+    CHECK(BN_bn2binpad(expected, bytes, (int)sizeof(bytes)) == (int)sizeof(bytes));
+
+    inverse_calls = 0;
+    expected_inverse_operand = operand;
+    fe_inverse(&output, &input);
+    fe_inverse(&input, &input);
+    expected_inverse_operand = NULL;
+    CHECK(inverse_calls == 2);
+    fe_encode(result, &output);
+    CHECK(memcmp(result, bytes, sizeof(result)) == 0);
+    fe_encode(result, &input);
+    CHECK(memcmp(result, bytes, sizeof(result)) == 0);
+    BN_free(expected);
+}
+
+static void check_inverse_wrapper_boundaries(void) {
+    EC_GROUP *group = EC_GROUP_new_by_curve_name(NID_secp521r1);
+    BN_CTX *ctx = BN_CTX_new();
+    BIGNUM *value = BN_new();
+    const BIGNUM *prime;
+
+    CHECK(group != NULL && ctx != NULL && value != NULL);
+    prime = EC_GROUP_get0_field(group);
+    CHECK(prime != NULL);
+    BN_zero(value);
+    check_inverse_wrapper(value, prime, ctx);
+    CHECK(BN_set_word(value, 2));
+    check_inverse_wrapper(value, prime, ctx);
+    CHECK(BN_copy(value, prime) == value && BN_sub_word(value, 1));
+    check_inverse_wrapper(value, prime, ctx);
+    BN_free(value);
+    BN_CTX_free(ctx);
+    EC_GROUP_free(group);
 }
 
 static void check_inverse(int upper) {
@@ -255,6 +323,7 @@ int main(int argc, char **argv) {
     {
         CHECK(argc == 1);
     }
+    check_inverse_wrapper_boundaries();
     for (int upper = 0; upper <= 1; ++upper) {
         check_inverse(upper);
         if (native) {
