@@ -22,7 +22,7 @@ jobs:
             name: GCC release
             cc: gcc
             config: Release
-            cflags: -Werror
+            cflags: -Werror -fstack-usage
             ctime: 'ON'
           - check: clang-release
             name: Clang release
@@ -156,6 +156,9 @@ jobs:
           -DSECP521R1_BENCHMARKS=ON
       - run: cmake --build build --config ${{ matrix.config }} --parallel
       - run: ctest --test-dir build -C ${{ matrix.config }} --parallel 2 --output-on-failure
+      - name: Report production stack frames
+        if: matrix.check == 'gcc-release'
+        run: bash tools/report-stack-usage.sh build "${{ matrix.backend }}"
       - name: Verify generated arithmetic sources
         if: matrix.check == 'gcc-coverage' && matrix.backend == 'wide'
         run: |
@@ -211,3 +214,31 @@ jobs:
         run: |
           set -o pipefail
           python3 tools/check-coverage.py build | tee -a "$GITHUB_STEP_SUMMARY"
+
+  linux-i686:
+    name: Linux i686 portable
+    runs-on: ubuntu-24.04
+    env:
+      CC: gcc
+      CFLAGS: -m32 -Werror -fstack-usage
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install 32-bit build dependencies
+        run: |
+          sudo dpkg --add-architecture i386
+          sudo apt-get -o Acquire::Retries=3 update
+          sudo apt-get -o Acquire::Retries=3 install -y --no-install-recommends gcc-multilib libssl-dev:i386
+      - name: Build portable library and tests
+        run: |
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release \
+            -DSECP521R1_FIELD_BACKEND=portable -DSECP521R1_X86_64_ASM=OFF \
+            -DOPENSSL_CRYPTO_LIBRARY=/usr/lib/i386-linux-gnu/libcrypto.so
+          cmake --build build --parallel
+      - name: Verify and run 32-bit tests
+        run: |
+          readelf -h build/test_group | grep -E 'Class:[[:space:]]+ELF32'
+          ctest --test-dir build --parallel 2 --output-on-failure
+      - name: Report production stack frames
+        run: bash tools/report-stack-usage.sh build portable
