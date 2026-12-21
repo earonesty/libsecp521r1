@@ -636,6 +636,23 @@ def check_group_models():
         polynomial_equal(xa, mul(xa_num, power(multiplier, 6)), label + " x")
         polynomial_equal(ya, mul(ya_num, power(multiplier, 9)), label + " y")
 
+    # The public Co-Z walk uses a common denominator z for both inputs,
+    # then updates the sum and the retained step to the denominator z*h.
+    left_x, left_y = mul(x, power(z, 2)), mul(y, power(z, 3))
+    step_x, step_y = mul(x2, power(z, 2)), mul(y2, power(z, 3))
+    h, r = add(step_x, scale(left_x, -1)), add(step_y, scale(left_y, -1))
+    left_scaled = mul(left_x, power(h, 2))
+    step_scaled = mul(step_x, power(h, 2))
+    hhh = add(step_scaled, scale(left_scaled, -1))
+    coz_z = mul(z, h)
+    coz_x = add(power(r, 2), scale(left_scaled, -1), scale(step_scaled, -1))
+    coz_y = add(mul(r, add(left_scaled, scale(coz_x, -1))), scale(mul(left_y, hhh), -1))
+    polynomial_equal(coz_z, mul(secant_den, power(z, 3)), "public Co-Z denominator")
+    polynomial_equal(coz_x, mul(xa_num, power(z, 6)), "public Co-Z x")
+    polynomial_equal(coz_y, mul(ya_num, power(z, 9)), "public Co-Z y")
+    polynomial_equal(step_scaled, mul(x2, power(coz_z, 2)), "public Co-Z retained step x")
+    polynomial_equal(mul(step_y, hhh), mul(y2, power(coz_z, 3)), "public Co-Z retained step y")
+
     # For a finite order-n base, the step 2P and odd-multiple walk
     # P,3P,...,31P never hit infinity or an equal/opposite pair.
     # Their cached doubles also stay finite. Since n is odd, no finite
@@ -665,6 +682,11 @@ def check_group_models():
         polynomial_equal(mul(yentry, power(factor, 3)), mul(y, power(common, 3)), "odd-table rescale y")
         if i:
             factor = mul(factor, ratios[i - 1])
+    # For the eight public entries the reverse product instead recovers
+    # 1/Z_i as F_i/C. The coordinate scaling checks above also justify
+    # affine recovery by division by the corresponding powers of C.
+    require(all((coefficient - 2) % N and (coefficient + 2) % N
+                for coefficient in range(1, 14, 2)), "public Co-Z nonexceptional addition")
     # The full 521-bit complement in native_select computes p-Y,
     # which remains canonical for every 1 <= Y <= p-1.
     native_mask = weighted([(1 << 64) - 1] * 8 + [0x1ff], 1 << 64)
@@ -728,7 +750,7 @@ def check_blinded_encoding():
 # type declarations. A source edit requires reviewing model
 # correspondence and explicitly refreshing the relevant pin.
 SOURCE_PINS = {
-    "group.c": "d4a615fa6ac3ad7c1ae0224ca5691520787a88189f7d1edf9e62f6b91bd1301a",
+    "group.c": "f2ac579eb54c26e16e87890c0f624e43827c525956cd383765d596c17336b668",
     "group.h": "2a89a61efa3b5300a56fa605a0e8a1ba3246fda662eb0b7ef01f4764729b8699",
     "group_p521.inc": "1b4e22fd0388abdae078d98da3ef2274f8c4ee050af9578523f591b11515cc1c",
     "x86_64/group_native.inc": "1dcfb8e9ec758bd367245150c51f662fd3bb14159d99608348243ec51f1b1243",
