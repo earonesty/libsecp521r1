@@ -217,6 +217,45 @@ assumes that assembly calls return normally without changing caller
 control state. The loop's memory and schedule checks are independent of
 the mathematical validity of the selected points.
 
+## Encoder, digit and table contracts
+
+With the same CBMC version as the wrappers, run
+`bash tools/check-native-callers.sh`. These checks use production C with
+loop unwinding assertions. The [encoder harness](../tests/native_encoding.c)
+checks that both scalar kernels produce at most one significant bit in the
+first byte of the 66-byte and 82-byte encodings. It permits arbitrary input
+limbs and blinding bytes. This establishes the length premise used by the
+[digit harness](../tests/native_digits.c). Correct conversion from the
+Montgomery domain is a separate arithmetic obligation.
+
+For either length, write `k` for the unsigned big-endian input. The
+recoder check unwinds every row. The first row starts from zero. At each
+following row `r`, the induction hypothesis is the prefix `k >> (5*r)`
+with bit zero set. Using the C digit index and negate flag, the next
+coefficient must equal `(k >> (5*(r-1))) | 1`. The last row and the
+parity correction recover `k`. The 672-bit reference leaves room for
+every intermediate. At every incomplete-add row the five doublings
+produce a positive coefficient divisible by 32. It exceeds the digit
+magnitude, and their sum is strictly below the order read from the C
+limbs. For a finite base of that order the two operands therefore differ
+even up to sign. The coefficient check assumes the point operations
+implement their group contracts.
+
+The [affine preparation harness](../tests/native_prepare.c) checks each
+of the 16 table rows. The C routine must multiply the matching X by the
+squared inverse Z and the matching Y by the cubed inverse Z. It must pack
+the two field exports in the corresponding 18-word row with zero extension
+at each top word. Field operations and exports return arbitrary values in
+this check. The packing harness separately checks canonical residues.
+
+The [first-entry check](../tests/native_wrappers.c) supplies arbitrary
+coordinates at the selected index, a nonzero shared Z, and arbitrary data
+at all other indices. For any selected Y with nonzero residue, the actual
+table scan, sign adjustment and point packing must deliver canonical
+`(X, ±Y, Z)` to the initial doubling. X, Y and Z each use the same
+redundant limb bounds as the packing contract. This check assumes the
+shared-Z table contract. It does not establish point membership.
+
 ## Verification scope and remaining work
 
 The ELF check connects the exact native code bytes to the upstream theorem
