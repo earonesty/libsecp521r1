@@ -6,6 +6,24 @@ permissions:
   contents: read
 
 jobs:
+  wrappers:
+    name: x86-64 C wrapper contracts
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Extract pinned CBMC
+        working-directory: ${{ runner.temp }}
+        run: |
+          curl -fsSL --retry 3 https://github.com/diffblue/cbmc/releases/download/cbmc-6.11.0/ubuntu-24.04-cbmc-6.11.0-Linux.deb -o cbmc.deb
+          echo "b3721aa541038384d7801ea3aeabbcddc3e8845ac8f1cbff637cf8dec7481ac8  cbmc.deb" | sha256sum -c -
+          dpkg-deb -x cbmc.deb model-checker
+          echo "$RUNNER_TEMP/model-checker/usr/bin" >> "$GITHUB_PATH"
+      - name: Check native wrapper contracts
+        run: bash tools/check-native-wrappers.sh
+
   check:
     name: ${{ matrix.cc }} x86-64 proof inputs
     runs-on: ubuntu-24.04

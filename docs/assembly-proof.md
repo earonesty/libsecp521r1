@@ -177,6 +177,35 @@ cmake --build build-check --target test_native_preconditions
 ctest --test-dir build-check -R secp521r1.native_preconditions --output-on-failure
 ```
 
+## C wrapper checks
+
+With CBMC 6.11.0 on Linux x86-64, run `bash tools/check-native-wrappers.sh`
+from the repository root. The assembly workflow pins the Ubuntu package and
+its SHA-256. Each [harness](../tests/native_wrappers.c) checks the production
+wide C sources with loop unwinding assertions, pointer checks and array
+bounds checks. An independent 576-bit integer sum models the radix-2^58
+input. The checks cover the following contracts.
+
+- `check_pack` compares the nine native words with the canonical residue
+  and checks zero detection for every input with each limb below 2^60.
+- `check_inverse` checks the in-place nine-word call, substitution of one
+  for every representation of zero, output masking and exact unpacking
+  with either separate or aliased field objects.
+- `check_double` checks the 27-word X, Y, Z layout and in-place arguments
+  at all five calls. For an accumulator with zero Z the first call
+  receives the supplied finite point and the wrapper restores (1,1,0).
+  Otherwise it returns the last unpacked result. The harness assumes the
+  substitute has nonzero Z and each doubling returns canonical coordinates
+  with nonzero Z, as required for a finite point of odd order.
+- `check_select` checks all 16 indices and both signs over arbitrary
+  18-word table entries. Negation flips the low 521 bits of Y, computing
+  p - Y when the caller supplies a canonical nonzero Y.
+
+The assembly stubs accept arbitrary outputs satisfying these representation
+contracts. They check the C caller's inputs independently of the upstream
+functional theorems. Point membership, table construction and preservation
+of the input limb bounds by callers remain assumptions.
+
 ## Verification scope and remaining work
 
 The ELF check connects the exact native code bytes to the upstream theorem
@@ -190,9 +219,9 @@ kernel algebra and range obligations, scalar Montgomery and blinded encoding
 schedules, and conditional polynomial correctness of the coordinate and
 odd-table formulas.
 
-A complete end-to-end machine-checked argument still needs the actual C
-call-site and memory-layout obligations, zero-inversion and infinity
-substitutions, and a formal C-semantics refinement proof of the arithmetic
-and group models, including caller preservation of representation and
-blinding invariants. Side-channel testing and modifications by a final
-consumer's linker remain separate evidence requirements.
+A complete end-to-end machine-checked argument still needs the mixed-add
+call-site proof, separation from native stack and code at the machine
+level, and a formal C-semantics refinement proof of the arithmetic and
+group models, including caller preservation of representation and blinding
+invariants. Side-channel testing and modifications by a final consumer's
+linker remain separate evidence requirements.
