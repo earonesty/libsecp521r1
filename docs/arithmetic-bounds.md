@@ -171,12 +171,22 @@ the documented input ranges, unsigned word semantics and ordinary C
 object/memory contracts. It uses no solver, random trials or foreign
 arithmetic implementation.
 
+The [CBMC harnesses](../tests/reduction_contracts.c) check the production C
+packing and reduction routines with a 576-bit unsigned reference. Run
+`bash tools/check-native-wrappers.sh` with the [pinned checker](assembly-proof.md#c-wrapper-checks).
+The checks cover packing the low 522 bits into 29-bit digits, unpacking
+arbitrary folded columns bounded by `35 * (2^29 - 1)^2` into a canonical
+field element, and reducing every input in `[0, 2p]` with `fe_reduce`.
+For either Montgomery kernel, `scalar_reduce_once` is checked on the
+whole interval `[0, 2n)`. The kernel models must establish these input
+bounds independently.
+
 Remaining proof work includes a formal semantics-level proof that the
 complete C routines refine these models, caller preservation of
 representation invariants and aliasing, and whole-call native wrapper
-refinement including selection, infinity substitution and the actual
-memory-layout obligations. The [assembly proof input checks](assembly-proof.md)
-cover the upstream native routine bytes and the incomplete-addition
+refinement including machine-level memory-layout obligations.
+The [assembly proof input checks](assembly-proof.md) cover the upstream
+native routine bytes, C wrapper contracts and the incomplete-addition
 scalar-prefix bound separately. The [fixed-schedule inversion checks](inversion-bounds.md)
 cover its integer recurrence, range and schedule obligations under reviewed
 source correspondence and the termination theorem. Existing differential
