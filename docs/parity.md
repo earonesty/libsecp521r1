@@ -1018,6 +1018,26 @@ and shared builds with automatic selection of the portable backend.
 Linux x86-64 wide release jobs exercise the default assembly-enabled
 build. The sanitizer and coverage jobs instrument the C code.
 
+Linux i686 tests the portable backend with GCC `-m32`, assembly disabled,
+and 32-bit OpenSSL. This job and both Linux x86-64 GCC release jobs run
+`bash tools/report-stack-usage.sh build BACKEND` after building with
+`-fstack-usage`. The check rejects unbounded frames and enforces a limit
+on each production C function, including compiler-generated variants.
+
+The [GCC 13.3 Release measurements](https://github.com/earonesty/libsecp521r1/actions/runs/50716274722)
+used `-Werror -fstack-usage -O3 -DNDEBUG` with `-m32` added on i686.
+`point_mul_encoded` had the largest frame in each build. The limits
+reserve 128 bytes for compiler variation and round up to 256-byte boundaries.
+
+| Target | Backend | Peak (bytes) | Limit (bytes) |
+| --- | --- | ---: | ---: |
+| i686 | portable | 7008 | 7168 |
+| x86-64 | portable | 7120 | 7424 |
+| x86-64 | wide with assembly | 10528 | 10752 |
+
+For a target's stack budget, sum the frames live along each call chain,
+including assembly routines, callbacks and the application caller.
+
 Linux setup uses the runner's Ubuntu mirror first. If an index refresh
 or package download fails or takes more than two minutes, it retries
 through the Ubuntu archive for that runner's architecture with the
