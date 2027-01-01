@@ -11,6 +11,20 @@ echo "Checking check_wide_reduction"
 cbmc -DSECP521R1_FIELD_WIDE tests/wide_reduction.c --function check_wide_reduction \
     --unwind 20 --unwinding-assertions --drop-unused-functions --verbosity 4
 
+check_field() {
+    local harness=$1
+    shift
+    echo "Checking $harness $*"
+    cbmc "$@" tests/field_products.c --function "$harness" --unwind 23 \
+        --unwinding-assertions --drop-unused-functions --slice-formula --verbosity 4
+}
+
+for harness in check_field_product check_field_square; do
+    check_field "$harness"
+    check_field "$harness" -DSECP521R1_FIELD_WIDE
+done
+check_field check_wide_sums -DSECP521R1_FIELD_WIDE
+
 for harness in check_pack check_inverse check_double check_select; do
     echo "Checking $harness"
     cbmc -DSECP521R1_FIELD_WIDE -DSECP521R1_X86_64_ASM \

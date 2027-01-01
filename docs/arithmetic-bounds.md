@@ -76,6 +76,27 @@ The maximum folded column bit lengths computed by the checker are:
 These are upper bounds over complete input digit intervals, including
 maximum-width redundant limbs.
 
+## C multiplication and squaring checks
+
+The [field harness](../tests/field_products.c) runs the actual C packing,
+column, recombination and reduction code together. CBMC ranges over all
+ordered pairs of radix positions on each backend. Multiplying two unit
+digits isolates one coefficient. Squaring a sum of two units additionally
+exercises the doubled mixed coefficient and both diagonal terms. The
+reference computes bit weights using only the exponents and the identity
+`2^521 = 1 mod p`. These sparse results fit below the modulus.
+
+This checks how the compiled C expressions route the polynomial terms.
+Lifting a basis identity to arbitrary inputs requires the degree, range
+and reduction arguments above. A pair of unit inputs alone cannot detect
+carry errors that appear only on larger digits. A separate check covers
+every pair of redundant wide inputs below `2^60` per limb for addition and
+subtraction. It verifies the biased difference, the exact digit and carry
+at each position including the wrap at bit 522, and the output limb bound.
+
+Run `bash tools/check-native-wrappers.sh` with the CBMC release pinned in
+the assembly proof workflow to repeat the checks.
+
 ## Scalar Montgomery obligations
 
 The model reads the P-521 order, half-order, Montgomery conversion constant
