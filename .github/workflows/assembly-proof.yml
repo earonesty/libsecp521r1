@@ -23,6 +23,8 @@ jobs:
           echo "$RUNNER_TEMP/model-checker/usr/bin" >> "$GITHUB_PATH"
       - name: Check C reductions and native wrapper contracts
         run: bash tools/check-native-wrappers.sh
+      - name: Check portable and wide Montgomery rows
+        run: python3 tools/check-montgomery.py
 
   check:
     name: ${{ matrix.cc }} x86-64 proof inputs
