@@ -152,6 +152,9 @@ endif()
 if(SECP521R1_TIMING_TESTS)
     add_executable(timing_samples tools/timing_samples.c)
     target_link_libraries(timing_samples PRIVATE secp521r1)
+    if(x86_64_asm)
+        target_compile_definitions(timing_samples PRIVATE SECP521R1_X86_64_ASM)
+    endif()
     target_compile_definitions(timing_samples PRIVATE
         SECP521R1_TIMING_BACKEND="${field_backend}"
         SECP521R1_TIMING_COMPILER="${CMAKE_C_COMPILER_ID} ${CMAKE_C_COMPILER_VERSION}"

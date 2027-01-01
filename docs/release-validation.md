@@ -139,10 +139,17 @@ cmake -S . -B build-timing -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF \
   -DSECP521R1_TIMING_TESTS=ON -DSECP521R1_FIELD_BACKEND=wide -DSECP521R1_X86_64_ASM=ON
 cmake --build build-timing --parallel
 python3 tools/release-timing.py build-timing/timing_samples timing-evidence \
-  --build build-timing --cpu 2 --samples 20000 --seed 521 --seed 602 --seed 713
+  --build build-timing --cpu 2 --expect-backend wide-asm-native \
+  --samples 20000 --seed 521 --seed 602 --seed 713
 ```
 
-Use an available core in place of core 2. The runner calibrates before
+Use an available core in place of core 2. The runner checks the expected
+backend on that core before collecting evidence. Each trace records the
+collector's field configuration and, for assembly builds, the point path
+predicted by CPUID. Use `wide-asm-native` with BMI2 and ADX and
+`wide-asm-fallback` on hardware lacking either feature. Both use assembly
+field inversion. Use `wide` and `portable` for the two C-only builds.
+The runner calibrates before
 each trace using the existing positive control and stores raw operation
 traces, analysis and configuration. The local evidence includes UTC
 start/end timestamps, load averages, kernel, selected CPU microcode and
