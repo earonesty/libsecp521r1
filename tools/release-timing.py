@@ -28,7 +28,8 @@ def host_snapshot(file, cpu, phase):
                     "topology/thread_siblings_list", "topology/core_cpus_list",
                     "cpufreq/scaling_driver", "cpufreq/scaling_governor",
                     "cpufreq/scaling_min_freq", "cpufreq/scaling_max_freq",
-                    "cpufreq/scaling_cur_freq", "cpufreq/energy_performance_preference"):
+                    "cpufreq/scaling_cur_freq", "cpufreq/energy_performance_preference",
+                    "cpufreq/boost", "cpufreq/base_frequency"):
         file.write(f"CPU {cpu} {setting}: {read_setting(root / setting)}\n")
     file.flush()
 
@@ -61,6 +62,8 @@ def main():
     parser.add_argument("collector", type=Path)
     parser.add_argument("output", type=Path, help="new directory for traces and evidence")
     parser.add_argument("--cpu", type=int, required=True)
+    parser.add_argument("--expect-backend", choices=("portable", "wide", "wide-asm-native", "wide-asm-fallback"),
+                        help="check the collector's backend on the selected CPU before screening")
     parser.add_argument("--samples", type=int, default=20000)
     parser.add_argument("--seed", type=int, action="append", help="repeat to specify independent seeds")
     parser.add_argument("--build", type=Path, required=True, help="CMake build directory for the collector")
@@ -71,6 +74,11 @@ def main():
     if len(seeds) < 2 or args.samples < 64 or any(not 0 < seed < 2**32 for seed in seeds):
         parser.error("use at least two distinct nonzero 32-bit seeds and 64 or more samples")
     collector = args.collector.resolve()
+    if args.expect_backend:
+        backend = subprocess.check_output(["taskset", "-c", str(args.cpu), str(collector), "--backend"],
+                                          text=True).strip()
+        if backend != args.expect_backend:
+            parser.error(f"expected {args.expect_backend} on CPU {args.cpu}, collector reported {backend}")
     driver = Path(__file__).with_name("check-timing.py").resolve()
     args.output.mkdir(parents=True, exist_ok=False)
     configuration = (args.build / "CMakeCache.txt").read_text()

@@ -10,6 +10,10 @@
 #include <stdlib.h>
 #include <string.h>
 
+#ifdef SECP521R1_X86_64_ASM
+#include <cpuid.h>
+#endif
+
 #ifdef _WIN32
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
@@ -219,6 +223,21 @@ static uint64_t measure(fixture *f, const operation *op, unsigned category, uint
     return end - start;
 }
 
+/* Report point dispatch on the pinned CPU outside the measurement loop.
+ * Both paths in an assembly build use native field inversion. */
+static const char *timing_backend(void) {
+#ifdef SECP521R1_X86_64_ASM
+    unsigned eax, ebx, ecx, edx;
+    const unsigned required = bit_BMI2 | bit_ADX;
+    if (__get_cpuid_count(7, 0, &eax, &ebx, &ecx, &edx) && (ebx & required) == required) {
+        return "wide-asm-native";
+    }
+    return "wide-asm-fallback";
+#else
+    return SECP521R1_TIMING_BACKEND;
+#endif
+}
+
 static uint64_t number(const char *arg) {
     char *end;
     uintmax_t value;
@@ -242,6 +261,10 @@ int main(int argc, char **argv) {
     uint64_t count, seed, shuffle, random;
     size_t i;
 
+    if (argc == 2 && strcmp(argv[1], "--backend") == 0) {
+        puts(timing_backend());
+        return 0;
+    }
     if (argc != 5) {
         fail("Usage: timing_samples [keygen|sign|sign-nonce|ecdh|ecdh-derive|keypair-tweak|calibration]"
              " [blinded|unblinded] samples seed");
@@ -301,7 +324,7 @@ int main(int argc, char **argv) {
     }
     printf("operation,%s\ncontext,%s\nbackend,%s\ncompiler,%s\nconfig,%s\nseed,%" PRIu64
            "\nclock,%s\nticks_per_second,%" PRIu64 "\n",
-           op->name, argv[2], SECP521R1_TIMING_BACKEND, SECP521R1_TIMING_COMPILER,
+           op->name, argv[2], timing_backend(), SECP521R1_TIMING_COMPILER,
            SECP521R1_TIMING_CONFIG, seed, clock_name, ticks_per_second());
     puts("class,ticks");
     for (i = 0; i < count; ++i) {

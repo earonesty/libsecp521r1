@@ -1,6 +1,6 @@
 """Check release timing status and end-snapshot error handling deterministically."""
 
-from contextlib import nullcontext, redirect_stdout
+from contextlib import nullcontext, redirect_stderr, redirect_stdout
 import importlib.util
 import io
 import os
@@ -28,6 +28,7 @@ def check_status(status, failure, stderr_failure, real_stderr=False):
         arguments = [
             str(source), str(collector), str(output), "--cpu", "0",
             "--build", str(root), "--samples", "64", "--seed", "521", "--seed", "602",
+            "--expect-backend", "wide-asm-native",
         ]
         original_open = Path.open
 
@@ -73,7 +74,7 @@ def check_status(status, failure, stderr_failure, real_stderr=False):
         with patch.object(sys, "argv", arguments), patch.object(Path, "open", open_file), \
              patch.object(timing, "host_snapshot", snapshot), \
              patch.object(subprocess, "run", run), \
-             patch.object(subprocess, "check_output", return_value="[0]\n"), \
+             patch.object(subprocess, "check_output", side_effect=["wide-asm-native\n", "[0]\n"]), \
              redirect_stdout(io.StringIO()), writer:
             if real_stderr:
                 # Leave stderr untouched through interpreter shutdown.
@@ -131,6 +132,28 @@ def check_process_exit(status, failure):
         raise AssertionError(f"Broken stderr changed process exit {status} to {result.returncode}")
 
 
+def check_backend_mismatch():
+    with tempfile.TemporaryDirectory() as directory:
+        root = Path(directory)
+        collector = root / "timing_samples"
+        output = root / "evidence"
+        arguments = [str(source), str(collector), str(output), "--cpu", "3", "--build", str(root),
+                     "--expect-backend", "wide-asm-fallback"]
+        errors = io.StringIO()
+        with patch.object(sys, "argv", arguments), redirect_stderr(errors), \
+             patch.object(subprocess, "check_output", return_value="wide\n") as probe:
+            try:
+                timing.main()
+            except SystemExit as error:
+                if error.code != 2 or "collector reported wide" not in errors.getvalue():
+                    raise AssertionError("Missing backend mismatch diagnostic") from error
+            else:
+                raise AssertionError("C-only build accepted for assembly fallback")
+            probe.assert_called_once_with(["taskset", "-c", "3", str(collector.resolve()), "--backend"], text=True)
+            if output.exists():
+                raise AssertionError("Created evidence for the wrong backend")
+
+
 def check_build_source():
     with tempfile.TemporaryDirectory() as directory:
         root = Path(directory).resolve()
@@ -160,6 +183,7 @@ def main():
         print(f"Screening returned {status}", flush=True)
         return status
     check_build_source()
+    check_backend_mismatch()
     for status in (0, 1, 2, None):
         for failure in (None, "open", "write"):
             for stderr_failure in (None, "broken_pipe", "closed", "partial", "zero", "error_after_progress"):
