@@ -99,6 +99,26 @@ word layouts begins at bit 544 and fits into the 17-word scalar. The
 Montgomery congruence follows from adding a multiple of `n` before
 dividing by `R`.
 
+Run `python3 tools/check-montgomery.py` with the same CBMC version as the
+[wrapper contracts](assembly-proof.md#c-wrapper-contracts). It extracts the
+two inner carry steps, correction tail, factor calculation and quotient
+selection from each backend. The checked [C harness](../tests/montgomery.c)
+compares each stored digit and outgoing carry against a 130-bit integer
+sum. It permits every incoming word, stored word and widened product up to
+`(2^w - 1)^2`. This includes every word product in the two kernels.
+The tail consumes the last carry and the previous row's single overflow
+bit. It must return another single bit. Multiplying the digit equations by
+their positional weights and summing cancels each intermediate carry.
+
+CBMC checks the final half-word mask for all wrapped factors, the low-word
+inverse identity, and the exact quotient slice of an arbitrary double-width
+buffer against a 1152-bit reference. The checker abstracts the two widened
+multiplies and the intentionally wrapping inverse product. The range and
+cancellation model above supplies their integer interpretation. These
+local C contracts assume the outer row order and initialized storage.
+End-to-end refinement still requires composing the row invariants with
+the actual caller, memory and aliasing contracts.
+
 ## Scalar blinding and group formulas
 
 The same exact-integer checker covers the blinded scalar encoding
