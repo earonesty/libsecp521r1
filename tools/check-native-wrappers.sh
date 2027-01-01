@@ -8,3 +8,8 @@ for harness in check_pack check_inverse check_double check_select; do
         --function "$harness" --unwind 20 --unwinding-assertions \
         --drop-unused-functions --verbosity 4
 done
+
+echo "Checking check_prefix"
+cbmc -DSECP521R1_FIELD_WIDE -DSECP521R1_X86_64_ASM tests/native_prefix.c \
+    --function check_prefix --unwind 146 --unwinding-assertions \
+    --drop-unused-functions --slice-formula --verbosity 7

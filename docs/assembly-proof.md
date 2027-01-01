@@ -181,7 +181,7 @@ ctest --test-dir build-check -R secp521r1.native_preconditions --output-on-failu
 
 With CBMC 6.11.0 on Linux x86-64, run `bash tools/check-native-wrappers.sh`
 from the repository root. The assembly workflow pins the Ubuntu package and
-its SHA-256. Each [harness](../tests/native_wrappers.c) checks the production
+its SHA-256. The [wrapper harnesses](../tests/native_wrappers.c) check the production
 wide C sources with loop unwinding assertions, pointer checks and array
 bounds checks. An independent 576-bit integer sum models the radix-2^58
 input. The checks cover the following contracts.
@@ -206,6 +206,17 @@ contracts. They check the C caller's inputs independently of the upstream
 functional theorems. Point membership, table construction and preservation
 of the input limb bounds by callers remain assumptions.
 
+The [prefix harness](../tests/native_prefix.c) unwinds the complete
+`jacobian_native_prefix` for arbitrary 66-byte and 82-byte encodings using
+the production cutoff. Both schedules execute 103 mixed additions, each
+preceded by five doublings. Each call uses the same pointer for its 27-word
+readable input and writable output. The 18-word readable affine input
+occupies a separate C object. CBMC checks these extents and alias rules
+at every call. The harness abstracts field results by arbitrary data and
+assumes that assembly calls return normally without changing caller
+control state. The loop's memory and schedule checks are independent of
+the mathematical validity of the selected points.
+
 ## Verification scope and remaining work
 
 The ELF check connects the exact native code bytes to the upstream theorem
@@ -219,8 +230,8 @@ kernel algebra and range obligations, scalar Montgomery and blinded encoding
 schedules, and conditional polynomial correctness of the coordinate and
 odd-table formulas.
 
-A complete end-to-end machine-checked argument still needs the mixed-add
-call-site proof, separation from native stack and code at the machine
+A complete end-to-end machine-checked argument still needs preservation
+of the mixed-add point invariants, separation from native stack and code at the machine
 level, and a formal C-semantics refinement proof of the arithmetic and
 group models, including caller preservation of representation and blinding
 invariants. Side-channel testing and modifications by a final consumer's
