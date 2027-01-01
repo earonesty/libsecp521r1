@@ -2,9 +2,10 @@
 
 ## Version and compatibility
 
-The first planned source release is `0.1.0`. During the 0.x series we may
-make source-incompatible changes in a minor release. Patch releases retain
-source and binary compatibility. Additive public APIs may appear in minor
+The first source release was [0.1.0](https://github.com/earonesty/libsecp521r1/releases/tag/v0.1.0).
+During the 0.x series we may make source-incompatible changes in a minor
+release. Patch releases retain source and binary compatibility.
+Additive public APIs may appear in minor
 releases. Check the release notes for changes when updating an application.
 The installed CMake package uses exact-version matching when a version is
 requested, and pkg-config reports the project version.
