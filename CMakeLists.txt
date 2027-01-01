@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.22)
-project(libsecp521r1 VERSION 0.1.0 LANGUAGES C)
+project(libsecp521r1 VERSION 0.1.1 LANGUAGES C)
 
 include(CTest)
 include(GNUInstallDirs)
