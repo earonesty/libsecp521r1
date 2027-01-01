@@ -177,6 +177,10 @@ packing and reduction routines with a 576-bit unsigned reference. Run
 The checks cover packing the low 522 bits into 29-bit digits, unpacking
 arbitrary folded columns bounded by `35 * (2^29 - 1)^2` into a canonical
 field element, and reducing every input in `[0, 2p]` with `fe_reduce`.
+For the [wide reducer](../tests/wide_reduction.c), a 640-bit reference
+checks all nine arbitrary 128-bit columns. The output limbs stay below
+`2^60` and the exact difference between the input and output equals
+the discarded high digits times `2^522 - 2 = 2p`.
 For either Montgomery kernel, `scalar_reduce_once` is checked on the
 whole interval `[0, 2n)`. The kernel models must establish these input
 bounds independently.
