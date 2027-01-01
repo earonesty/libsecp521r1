@@ -142,3 +142,48 @@ void check_select(void) {
         assert(read_words(operand + 9) == (negate ? (prime ^ affine_y) : affine_y));
     }
 }
+
+/* The first native digit uses the shared-Z table directly. The unchecked
+ * table scan only consumes the base coordinates, never the cached double. */
+extern unsigned nondet_index(void);
+extern fe nondet_entry(void);
+void check_first_entry(void) {
+    jacobian_window table[SECRET_POINT_ENTRIES];
+    jacobian_term first;
+    const unsigned index = nondet_index();
+    const fe selected_x = arbitrary_field(), selected_y = arbitrary_field();
+    const fe common_z = arbitrary_field();
+    __CPROVER_assume(index < SECRET_POINT_ENTRIES);
+    for (unsigned i = 0; i < SECRET_POINT_ENTRIES; ++i) {
+        table[i].base.x = i == index ? selected_x : nondet_entry();
+        table[i].base.y = i == index ? selected_y : nondet_entry();
+    }
+    jacobian_select_table(&first, table, &common_z, index, 0);
+    for (unsigned i = 0; i < FE_WIDE_LIMBS; ++i) {
+        assert(first.base.p.x.limb[i] == selected_x.limb[i]);
+        assert(first.base.p.y.limb[i] == selected_y.limb[i]);
+        assert(first.base.p.z.limb[i] == common_z.limb[i]);
+    }
+}
+
+/* Cut at the table scan's postcondition. The sign and packing proof
+ * ranges over all redundant representatives of the selected coordinates. */
+void check_first_sign(void) {
+    jacobian_term first;
+    const uint32_t negative = nondet_bool();
+    first.base.p.x = arbitrary_field();
+    first.base.p.y = arbitrary_field();
+    first.base.p.z = arbitrary_field();
+    const integer z0 = residue(&first.base.p.z);
+    __CPROVER_assume(z0 != 0);
+    const integer x0 = residue(&first.base.p.x);
+    const integer y0 = residue(&first.base.p.y);
+    __CPROVER_assume(y0 != 0);
+    jacobian_sign(&first, negative, 0);
+    uint64_t words[NATIVE_JACOBIAN_WORDS];
+    native_pack_point(words, &first.base.p);
+    assert(read_words(words) == x0);
+    assert(read_words(words + 9) == (negative ? prime - y0 : y0));
+    assert(read_words(words + 18) == z0);
+    assert(read_words(words + 18) != 0);
+}

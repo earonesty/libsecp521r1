@@ -7,7 +7,11 @@ permissions:
 
 jobs:
   wrappers:
-    name: C reduction and x86-64 wrapper contracts
+    name: CBMC ${{ matrix.suite }}
+    strategy:
+      fail-fast: false
+      matrix:
+        suite: [arithmetic-and-wrappers, native-callers]
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -21,9 +25,14 @@ jobs:
           echo "b3721aa541038384d7801ea3aeabbcddc3e8845ac8f1cbff637cf8dec7481ac8  cbmc.deb" | sha256sum -c -
           dpkg-deb -x cbmc.deb model-checker
           echo "$RUNNER_TEMP/model-checker/usr/bin" >> "$GITHUB_PATH"
+      - name: Check native callers
+        if: matrix.suite == 'native-callers'
+        run: bash tools/check-native-callers.sh
       - name: Check C reductions and native wrapper contracts
+        if: matrix.suite == 'arithmetic-and-wrappers'
         run: bash tools/check-native-wrappers.sh
       - name: Check portable and wide Montgomery rows
+        if: matrix.suite == 'arithmetic-and-wrappers'
         run: python3 tools/check-montgomery.py
 
   check:
